@@ -7,9 +7,11 @@ import {
   HardDrive,
   Pencil,
   SlidersHorizontal,
+  ShieldAlert,
   X,
 } from 'lucide-react'
 import { QuotaConfigSection } from './QuotaConfigSection'
+import { TaskPolicySection } from './TaskPolicySection'
 import { updatePlatformSettings, usePlatformSettings } from './store'
 
 type MetricKey =
@@ -73,7 +75,7 @@ const INITIAL_METRICS: Metric[] = [
   },
 ]
 
-/** 参数配置：平台运行资源、存储保留与知识库容量配额 */
+/** 参数配置 - 平台运行资源 / 存储保留 / 知识库容量配额 */
 export function ConfigManagementPage() {
   const settings = usePlatformSettings()
   const [metrics, setMetrics] = useState<Metric[]>(INITIAL_METRICS)
@@ -163,7 +165,7 @@ export function ConfigManagementPage() {
       <div className="shrink-0 border-b border-[#E5E6EB] px-[24px] pt-[18px]">
         <h1 className="text-[17px] font-semibold text-[#1D2129]">参数配置</h1>
         <p className="mt-[4px] text-[12px] text-[#86909C]">
-          管理运行资源、审批策略与审计留存等平台配置
+          管理运行资源 / 审批策略 / 审计留存等平台配置
         </p>
       </div>
 
@@ -246,16 +248,23 @@ export function ConfigManagementPage() {
             <div className="flex items-center gap-[8px] border-b border-[#E5E6EB] px-[20px] py-[14px]">
               <Gauge className="h-[16px] w-[16px] text-[#166EFF]" />
               <h2 className="text-[14px] font-medium text-[#1D2129]">容量与配额</h2>
-              <span className="ml-auto rounded-[3px] bg-[#F2F3F5] px-[7px] py-[2px] text-[11px] text-[#4E5969]">
-                保存后立即生效
-              </span>
             </div>
-            <div className="px-[20px] py-[18px]">
-              <QuotaConfigSection
-                config={settings.quota}
-                onChange={(quota) => updatePlatformSettings({ quota })}
-              />
+            <QuotaConfigSection
+              config={settings.quota}
+              onChange={(quota) => updatePlatformSettings({ quota })}
+            />
+          </section>
+
+          {/* 智能任务策略 - 平台级防风暴参数 */}
+          <section className="overflow-hidden rounded-[5px] border border-[#E5E6EB] bg-white">
+            <div className="flex items-center gap-[8px] border-b border-[#E5E6EB] px-[20px] py-[14px]">
+              <ShieldAlert className="h-[16px] w-[16px] text-[#166EFF]" />
+              <h2 className="text-[14px] font-medium text-[#1D2129]">智能任务策略</h2>
             </div>
+            <TaskPolicySection
+              policy={settings.taskPolicy}
+              onChange={(taskPolicy) => updatePlatformSettings({ taskPolicy })}
+            />
           </section>
         </div>
       </div>

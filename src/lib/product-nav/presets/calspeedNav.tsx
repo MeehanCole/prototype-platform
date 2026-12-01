@@ -9,6 +9,7 @@ import type { ShellPanelPreset } from '../types'
 /** 智能中心 · 智能应用（前台：所有登录用户可见） */
 const AI_APP_ITEMS = [
   { label: '智能知识库', icon: 'Library' },
+  { label: '智能任务', icon: 'Timer' },
 ]
 
 /** 智能中心 · 系统设置（后台：仅平台管理员可见，普通用户整组不渲染） */

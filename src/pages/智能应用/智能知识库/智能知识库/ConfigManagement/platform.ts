@@ -23,6 +23,27 @@ export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
   userLibraryLimit: 20,
 }
 
+/**
+ * 智能任务 · 平台级防风暴策略
+ *
+ * 告警诊断与定时任务算力分池：两个并发上限互不影响。
+ * 这些是技术参数，收敛在参数配置，不进入任务计划业务列表。
+ */
+export interface TaskPolicy {
+  /** 告警诊断最大并发数，超出排队或降级跳过 */
+  alertConcurrency: number
+  /** 定时任务最大并发数，与告警诊断池隔离 */
+  scheduledConcurrency: number
+  /** 告警恢复联动：收到 resolved 时自动作废待确认变更单 */
+  resolveAutoClose: boolean
+}
+
+export const DEFAULT_TASK_POLICY: TaskPolicy = {
+  alertConcurrency: 5,
+  scheduledConcurrency: 2,
+  resolveAutoClose: true,
+}
+
 /** 兼容旧版单独存储的配额键 */
 export const PLATFORM_CONFIG_KEY = 'kb.platformConfig'
 

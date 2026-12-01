@@ -1,0 +1,769 @@
+/**
+ * 任务计划页：统一列表管理「定时任务 / 告警诊断」两类配置。
+ *
+ * 约定：
+ * - 告警规则本身在「告警中心」维护，本页只配置「哪些告警需要触发智能诊断」；
+ * - 全局并发上限、告警恢复自动关闭等防风暴参数属于平台「系统设置 → 参数配置」，本页不承载；
+ * - 新建时先选任务类型（定时任务 / 告警诊断），再按类型展开字段；编辑时类型不可改。
+ */
+import { useEffect, useMemo, useState } from 'react'
+import { X } from 'lucide-react'
+import { SearchBar } from '@/lib/search-bar'
+import { TablePagination } from '@/lib/table-pagination'
+import { NewTag } from './feature-tags'
+import {
+  ALERT_CATEGORY_OPTIONS,
+  ALERT_SEVERITY_OPTIONS,
+  COOLDOWN_OPTIONS,
+  CRON_OPTIONS,
+  
+  SCENE_OPTIONS,
+  SCOPE_OPTIONS,
+  nextRunLabel,
+  shortSeverity,
+  type AlertConfig,
+  type ConfigType,
+  type ScheduledConfig,
+  type TaskConfigItem,
+} from './plans'
+import type { TaskRecord, TaskStatus } from './data'
+
+const STATUS_META: Record<TaskStatus, { label: string; text: string; dot: string }> = {
+  running: { label: '执行中', text: 'text-[#166EFF]', dot: 'bg-[#166EFF]' },
+  pending: { label: '待确认', text: 'text-[#FA8C16]', dot: 'bg-[#FA8C16]' },
+  completed: { label: '已完成', text: 'text-[#52C41A]', dot: 'bg-[#52C41A]' },
+  failed: { label: '失败', text: 'text-[#FF4D4F]', dot: 'bg-[#FF4D4F]' },
+}
+
+const inputCls =
+  'h-[34px] w-full rounded-[4px] border border-[#dcdfe6] bg-white px-[10px] text-[15px] text-[#1f2329] outline-none focus:border-[#166EFF]'
+const labelCls = 'mb-[6px] block text-[15px] text-[#606266]'
+const requiredCls = 'mr-[2px] text-[#FF4D4F]'
+
+function StatusBadge({ status }: { status: TaskStatus }) {
+  const meta = STATUS_META[status]
+  return (
+    <span className={`inline-flex items-center gap-[6px] whitespace-nowrap text-[14px] ${meta.text}`}>
+      <span className={`h-[6px] w-[6px] shrink-0 rounded-full ${meta.dot}`} />
+      {meta.label}
+    </span>
+  )
+}
+
+function Toggle({ on, onClick }: { on: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      onClick={onClick}
+      className={`relative h-[16px] w-[30px] shrink-0 cursor-pointer rounded-full transition-colors ${on ? 'bg-[#166EFF]' : 'bg-[#d9d9d9]'}`}
+    >
+      <span className={`absolute top-[2px] h-[12px] w-[12px] rounded-full bg-white transition-all ${on ? 'left-[16px]' : 'left-[2px]'}`} />
+    </button>
+  )
+}
+
+
+
+function Choice({
+  checked,
+  onClick,
+  children,
+  description,
+}: {
+  checked: boolean
+  onClick: () => void
+  children: string
+  description?: string
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`flex flex-1 cursor-pointer items-start gap-[8px] rounded-[4px] border px-[12px] py-[10px] text-left transition-colors ${
+        checked ? 'border-[#166EFF] bg-[#F2F7FF]' : 'border-[#dcdfe6] bg-white hover:border-[#a8c6ff]'
+      }`}
+    >
+      <span
+        className={`mt-[2px] flex h-[14px] w-[14px] shrink-0 items-center justify-center rounded-full border ${
+          checked ? 'border-[#166EFF]' : 'border-[#dcdfe6]'
+        }`}
+      >
+        {checked && <span className="h-[6px] w-[6px] rounded-full bg-[#166EFF]" />}
+      </span>
+      <span className="min-w-0">
+        <span className="block text-[15px] text-[#1f2329]">{children}</span>
+        {description && <span className="mt-[2px] block text-[14px] leading-[18px] text-[#8c8c8c]">{description}</span>}
+      </span>
+    </button>
+  )
+}
+
+type ChoiceField = 'severities' | 'categories'
+
+interface ConfigForm {
+  type: ConfigType
+  name: string
+  // 定时任务
+  scene: string
+  focus: string
+  cron: string
+  customCron: string
+  runNow: boolean
+  // 告警诊断
+  severities: string[]
+  categories: string[]
+  strategyFilter: string
+  execMode: AlertConfig['execMode']
+  cooldownMinutes: number
+}
+
+const EMPTY_FORM: ConfigForm = {
+  type: 'scheduled',
+  name: '',
+  scene: SCENE_OPTIONS[0],
+  focus: '',
+  cron: CRON_OPTIONS[1],
+  customCron: '',
+  runNow: true,
+  severities: ['严重 (Critical)', '重要 (Warning)'],
+  categories: ['指标告警', '日志告警', '事件告警'],
+  strategyFilter: '',
+  execMode: 'diagnose_and_propose',
+  cooldownMinutes: 30,
+}
+
+export function TaskConfigPage({
+  configs,
+  onChangeConfigs,
+  onRunCreated,
+  onOpenRun,
+}: {
+  configs: TaskConfigItem[]
+  onChangeConfigs: (next: TaskConfigItem[]) => void
+  onRunCreated: (task: TaskRecord) => void
+  onOpenRun: (taskId: string) => void
+}) {
+  const [keyword, setKeyword] = useState('')
+  const [searchField, setSearchField] = useState('name')
+  const [typeValue, setTypeValue] = useState<ConfigType>('scheduled')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(10)
+  const [toast, setToast] = useState<string | null>(null)
+
+  const [modalOpen, setModalOpen] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [form, setForm] = useState<ConfigForm>(EMPTY_FORM)
+  const [deleteTarget, setDeleteTarget] = useState<TaskConfigItem | null>(null)
+
+  useEffect(() => {
+    if (!toast) return
+    const timer = setTimeout(() => setToast(null), 3200)
+    return () => clearTimeout(timer)
+  }, [toast])
+
+  const searchFields = [
+    { label: '任务名称', value: 'name' },
+    { label: '任务类型', value: 'type' },
+  ]
+
+  const resetFilters = () => {
+    setKeyword('')
+    setSearchField('name')
+    setTypeValue('scheduled')
+    setPage(1)
+  }
+
+  const handleFieldChange = (value: string) => {
+    setSearchField(value)
+    setKeyword('')
+    setPage(1)
+  }
+
+  const filtered = useMemo(() => {
+    if (searchField === 'type') return configs.filter((item) => item.type === typeValue)
+    const q = keyword.trim().toLowerCase()
+    if (!q) return configs
+    return configs.filter((item) => item.name.toLowerCase().includes(q))
+  }, [configs, keyword, searchField, typeValue])
+
+  const paged = useMemo(() => filtered.slice((page - 1) * pageSize, page * pageSize), [filtered, page, pageSize])
+
+  const patch = (next: Partial<ConfigForm>) => setForm((prev) => ({ ...prev, ...next }))
+
+  const toggleIn = (key: ChoiceField, value: string) => {
+    setForm((prev) => {
+      const list = prev[key]
+      return { ...prev, [key]: list.includes(value) ? list.filter((v) => v !== value) : [...list, value] }
+    })
+  }
+
+  const openCreate = () => {
+    setEditingId(null)
+    setForm(EMPTY_FORM)
+    setModalOpen(true)
+  }
+
+  const openEdit = (item: TaskConfigItem) => {
+    setEditingId(item.id)
+    if (item.type === 'scheduled') {
+      setForm({
+        ...EMPTY_FORM,
+        type: 'scheduled',
+        name: item.name,
+        scene: item.scene,
+        focus: item.focus ?? '',
+        cron: CRON_OPTIONS.includes(item.cron) ? item.cron : '自定义 Cron',
+        customCron: CRON_OPTIONS.includes(item.cron) ? '' : item.cron,
+        runNow: false,
+      })
+    } else {
+      setForm({
+        ...EMPTY_FORM,
+        type: 'alert',
+        name: item.name,
+        severities: item.severities,
+        categories: item.categories,
+        strategyFilter: item.strategyFilter,
+        execMode: item.execMode,
+        cooldownMinutes: item.cooldownMinutes,
+      })
+    }
+    setModalOpen(true)
+  }
+
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const stamp = () => {
+    const now = new Date()
+    const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+    const clock = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`
+    return { date, clock, now }
+  }
+
+  const buildRun = (config: TaskConfigItem): TaskRecord => {
+    const { date, clock, now } = stamp()
+    const isScheduled = config.type === 'scheduled'
+    return {
+      id: `TASK-${date.replace(/-/g, '')}-${Math.floor(now.getTime() / 1000) % 1000}`,
+      type: config.type,
+      status: 'completed',
+      title: config.name,
+      trigger: isScheduled ? `手动触发（${config.cron}）` : '手动触发（告警诊断配置）',
+      target: isScheduled ? config.scope : config.scopeMode === 'all' ? '全部集群' : config.scopeTargets.join('、'),
+      source: isScheduled ? config.scene : config.strategyFilter || '告警策略自动触发',
+      summaryTag: '[报告已生成]',
+      summaryShort: isScheduled ? `${config.scene}已生成结构化报告` : '已按配置范围完成一次诊断演练',
+      triggerTime: `${date} ${clock}`,
+      duration: '6秒',
+      detail: {
+        summaryTitle: 'AI 分析与研判摘要',
+        summaryText: isScheduled
+          ? `${config.scene}已按配置执行完成，本原型仅展示运行台账结果。`
+          : '本次为手动运行演练，已按配置的级别、类别与作用范围模拟诊断，未关联真实告警。',
+        kbRefs: ['运维知识库 / GPU 集群每日巡检基线'],
+        kpi: [
+          { label: '检查项总数', value: '36' },
+          { label: '高危风险数', value: '0' },
+          { label: '优化建议数', value: '1' },
+          { label: '覆盖节点数', value: '8' },
+        ],
+        risks: [],
+        traces: [{ id: 't-new', step: '生成分析报告', tool: 'llm_summarize_report', duration: '6秒', status: 'completed', raw: `{"config":"${config.id}"}` }],
+        audits: [{ time: clock, actor: 'admin', action: '手动运行', detail: `执行配置「${config.name}」` }],
+      },
+    }
+  }
+
+  const submit = () => {
+    const name = form.name.trim()
+    if (!name) return
+    const { date, clock, now } = stamp()
+    const id = editingId ?? `CFG-${date.replace(/-/g, '')}-${Math.floor(now.getTime() / 1000) % 1000}`
+    const existing = editingId ? configs.find((c) => c.id === editingId) : undefined
+    // 作用范围与结果通知已在表单中移除，沿用原配置或取默认值，保证既有数据不丢失
+    const common = {
+      id,
+      name,
+      enabled: true,
+      channels: existing?.channels ?? [],
+      creator: existing?.creator ?? 'admin',
+      createdAt: existing?.createdAt ?? `${date} ${clock}`,
+      updatedAt: `${date} ${clock}`,
+    }
+
+    const nextItem: TaskConfigItem = form.type === 'scheduled'
+      ? ({
+          ...common,
+          type: 'scheduled',
+          scene: form.scene,
+          scope: existing?.type === 'scheduled' ? existing.scope : SCOPE_OPTIONS[0].replace(/^指定(集群|租户 \/ 命名空间)：/, ''),
+          focus: form.focus.trim() || undefined,
+          cron: form.cron === '自定义 Cron' ? form.customCron.trim() || '自定义 Cron' : form.cron,
+          nextRunAt: '2026-12-02 08:00',
+          notifyOnlyOnRisk: existing?.type === 'scheduled' ? existing.notifyOnlyOnRisk : false,
+          lastRun: existing?.lastRun,
+        } satisfies ScheduledConfig)
+      : ({
+          ...common,
+          type: 'alert',
+          severities: form.severities,
+          categories: form.categories,
+          scopeMode: existing?.type === 'alert' ? existing.scopeMode : 'all',
+          scopeTargets: existing?.type === 'alert' ? existing.scopeTargets : [],
+          strategyFilter: form.strategyFilter.trim(),
+          execMode: form.execMode,
+          cooldownMinutes: form.cooldownMinutes,
+          lastRun: existing?.lastRun,
+        } satisfies AlertConfig)
+
+    const next = editingId
+      ? configs.map((item) => (item.id === editingId ? { ...nextItem, enabled: item.enabled } : item))
+      : [nextItem, ...configs]
+    onChangeConfigs(next)
+    setModalOpen(false)
+
+    if (!editingId && form.type === 'scheduled' && form.runNow) {
+      onRunCreated(buildRun(nextItem))
+      setToast(`配置「${name}」已创建，已提交一次立即运行`)
+      return
+    }
+    setToast(
+      editingId
+        ? `配置「${name}」已更新`
+        : form.type === 'scheduled'
+          ? `配置「${name}」已创建，下次运行 ${nextRunLabel(form.cron)}`
+          : `配置「${name}」已创建，等待告警中心推送匹配的告警`,
+    )
+  }
+
+  const canSubmit = form.name.trim().length > 0
+    && (form.type === 'scheduled'
+      || (form.severities.length > 0 && form.categories.length > 0))
+
+  return (
+    <div className="flex flex-1 min-h-0 flex-col bg-[#F5F7FA]">
+      <div className="flex flex-1 min-h-0 flex-col bg-white">
+        <div className="shrink-0 pl-[18px] pr-[24px] pt-4 pb-3">
+          <div className="flex items-center gap-[8px]">
+            <h1 className="text-[20px] font-bold leading-[30px] text-[#000]">任务计划</h1>
+            <NewTag code="FR-TASK-3" compact />
+          </div>
+          <p className="text-[15px] text-[#6c6c6c]">
+            统一管理定时分析任务与告警自动诊断的触发配置；告警规则仍在告警中心维护，全局并发与恢复策略在「系统设置 → 参数配置」中调整。
+          </p>
+        </div>
+
+        <div className="flex min-h-0 flex-1 flex-col px-[18px] pb-[12px] pt-[16px]">
+          {/* 卡片内工具栏：新建按钮与过滤条位于表格正上方 */}
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[4px] border border-[#e6e8eb]">
+            <div className="flex shrink-0 items-center gap-[18px] border-b border-[#f0f0f0] px-[16px] py-[12px]">
+              <button
+                type="button"
+                onClick={openCreate}
+                className="h-[32px] shrink-0 cursor-pointer rounded-[4px] bg-[#166EFF] px-[14px] text-[15px] text-white hover:bg-[#0958D9]"
+              >
+                + 新建任务计划
+              </button>
+              <div className="ml-auto flex min-w-0 items-center gap-[10px]">
+                <SearchBar
+                value={keyword}
+                onChange={(value) => { setKeyword(value); setPage(1) }}
+                onSearch={() => {}}
+                fields={searchFields}
+                fieldValue={searchField}
+                onFieldChange={handleFieldChange}
+                placeholder={searchField === 'name' ? '请输入任务名称' : '请选择任务类型'}
+                inputWidth={220}
+                fieldWidth={120}
+                showRefresh
+                refreshTitle="重置筛选"
+                onRefresh={resetFilters}
+                showClear={searchField === 'name'}
+                onClear={() => setKeyword('')}
+                control={searchField === 'type' ? (
+                  <select
+                    value={typeValue}
+                    onChange={(e) => { setTypeValue(e.target.value as ConfigType); setPage(1) }}
+                    className="h-full w-full cursor-pointer bg-transparent px-3 text-[16px] text-[#1f2329] outline-none"
+                  >
+                    <option value="scheduled">定时任务</option>
+                    <option value="alert">告警诊断</option>
+                  </select>
+                ) : undefined}
+                  />
+              </div>
+            </div>
+
+            <div className="min-h-0 flex-1 overflow-auto px-[16px] pt-4 pb-1">
+              <table className="w-full min-w-[898px] table-fixed border-collapse text-left">
+                <colgroup>
+                  <col className="w-[128px]" />
+                  <col className="w-[74px]" />
+                  <col className="w-[142px]" />
+                  <col className="w-[130px]" />
+                  <col className="w-[62px]" />
+                  <col className="w-[156px]" />
+                  <col className="w-[48px]" />
+                  <col className="w-[158px]" />
+                </colgroup>
+                <thead className="sticky top-0 z-10">
+                  <tr className="h-[38px] bg-[#f3f5f7] text-[14px] font-normal text-[#606266]">
+                    <th className="whitespace-nowrap px-[12px]">任务名称</th>
+                    <th className="whitespace-nowrap px-[12px]">任务类型</th>
+                    <th className="whitespace-nowrap px-[12px]">触发条件</th>
+                    <th className="whitespace-nowrap px-[12px]">最近执行</th>
+                    <th className="whitespace-nowrap px-[12px]">创建人</th>
+                    <th className="whitespace-nowrap px-[12px]">更新时间</th>
+                    <th className="whitespace-nowrap px-[12px]">启用</th>
+                    <th className="whitespace-nowrap px-[12px]">操作</th>
+                  </tr>
+                </thead>
+                <tbody className="text-[14px] text-[#606266]">
+                  {paged.length === 0 ? (
+                    <tr><td colSpan={8} className="h-[80px] text-center text-[#a8abb2]">暂无符合条件的任务计划</td></tr>
+                  ) : paged.map((item) => (
+                    <tr key={item.id} className="border-t border-[#f0f0f0] hover:bg-[#fafcff]">
+                      <td className="px-[12px] py-[14px] align-middle">
+                        <div className="truncate text-[14px] text-[#1f2329]" title={item.name}>{item.name}</div>
+                      </td>
+                      <td className="whitespace-nowrap px-[12px] align-middle text-[#606266]">
+                        {item.type === 'scheduled' ? '定时任务' : '告警诊断'}
+                      </td>
+                      <td className="px-[12px] align-middle">
+                        {item.type === 'scheduled' ? (
+                          <>
+                            <div className="truncate text-[#303133]">{item.cron}</div>
+                            <div className={`mt-[2px] truncate text-[13px] ${item.enabled && item.nextRunAt ? 'text-[#8c8c8c]' : 'text-[#a8abb2]'}`}>
+                              {item.enabled ? (item.nextRunAt ? `下次 ${item.nextRunAt}` : '下次运行时间待计算') : '已暂停'}
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div className="truncate text-[#303133]">
+                              {item.severities.map(shortSeverity).join(' / ')} · {item.categories.join(' / ')}
+                            </div>
+                            <div className="mt-[2px] truncate text-[13px] text-[#8c8c8c]">
+                              {item.strategyFilter ? `策略 ${item.strategyFilter}` : `冷却 ${item.cooldownMinutes} 分钟`}
+                            </div>
+                          </>
+                        )}
+                      </td>
+                      <td className="px-[12px] align-middle">
+                        {item.lastRun ? (
+                          <button
+                            type="button"
+                            onClick={() => onOpenRun(item.lastRun!.taskId)}
+                            className="max-w-full cursor-pointer text-left hover:opacity-80"
+                            title="在执行记录中查看本次运行"
+                          >
+                            <StatusBadge status={item.lastRun.status} />
+                            <div className="mt-[2px] whitespace-nowrap font-mono text-[13px] text-[#8c8c8c]">{item.lastRun.time}</div>
+                          </button>
+                        ) : (
+                          <span className="text-[#a8abb2]">-</span>
+                        )}
+                      </td>
+                      <td className="px-[12px] align-middle">
+                        <div className="truncate text-[#303133] cursor-default" title={`创建人 ${item.creator} · 创建于 ${item.createdAt}`}>{item.creator}</div>
+                      </td>
+                      <td className="px-[12px] align-middle">
+                        <div className="truncate font-mono text-[13px] text-[#606266]" title={`最后更新 ${item.updatedAt}`}>{item.updatedAt}</div>
+                      </td>
+                      <td className="px-[12px] align-middle">
+                        <Toggle
+                          on={item.enabled}
+                          onClick={() => {
+                            onChangeConfigs(configs.map((c) => c.id === item.id ? { ...c, enabled: !c.enabled } : c))
+                            setToast(`配置「${item.name}」已${item.enabled ? '暂停' : '启用'}`)
+                          }}
+                        />
+                      </td>
+                      <td className="px-[12px] align-middle">
+                        <div className="flex items-center justify-start gap-[10px] whitespace-nowrap">
+                          {item.type === 'scheduled' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onRunCreated(buildRun(item))
+                                setToast(`已提交「${item.name}」运行一次`)
+                              }}
+                              className="cursor-pointer text-[14px] text-[#166EFF] hover:text-[#0958D9]"
+                            >
+                              立即运行
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => openEdit(item)}
+                            className="cursor-pointer text-[14px] text-[#166EFF] hover:text-[#0958D9]"
+                          >
+                            编辑
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(item)}
+                            className="cursor-pointer text-[14px] text-[#FF4D4F] hover:text-[#CF1322]"
+                          >
+                            删除
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="shrink-0 border-t border-[#f0f0f0] px-[16px] py-[10px]">
+              <TablePagination
+                className="justify-end"
+                total={filtered.length}
+                page={page}
+                pageSize={pageSize}
+                pageSizeOptions={[5, 10, 20]}
+                onChange={({ page: nextPage, pageSize: nextPageSize }) => {
+                  setPage(nextPage)
+                  setPageSize(nextPageSize)
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {toast && (
+        <div className="pointer-events-none fixed left-1/2 top-[80px] z-[90] -translate-x-1/2 rounded-[4px] bg-[#1f2329]/90 px-[14px] py-[8px] text-[15px] text-white shadow-lg">
+          {toast}
+        </div>
+      )}
+
+      {modalOpen && (
+        <div className="fixed inset-0 z-[80] flex items-start justify-center overflow-auto bg-black/30 p-4 py-[40px]" onClick={() => setModalOpen(false)}>
+          <div className="w-full max-w-[680px] rounded-[8px] border border-[#e6e8eb] bg-white shadow-[0_16px_48px_rgba(0,0,0,0.18)]" onClick={(event) => event.stopPropagation()}>
+            <div className="flex items-center justify-between border-b border-[#f0f0f0] px-[18px] py-[14px]">
+              <h2 className="text-[17px] font-semibold text-[#1f2329]">{editingId ? '编辑任务计划' : '新建任务计划'}</h2>
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                title="关闭"
+                aria-label="关闭"
+                className="flex h-[28px] w-[28px] shrink-0 cursor-pointer items-center justify-center rounded-[4px] text-[#8c8c8c] hover:bg-[#f5f7fa] hover:text-[#1f2329]"
+              >
+                <X className="h-[16px] w-[16px]" />
+              </button>
+            </div>
+
+            <div className="max-h-[calc(100vh-260px)] overflow-auto px-[18px] py-[16px]">
+              <div className="mb-[16px]">
+                <span className={labelCls}>任务类型</span>
+                <div className="flex gap-[10px]">
+                  <Choice
+                    checked={form.type === 'scheduled'}
+                    onClick={() => { if (!editingId) patch({ type: 'scheduled' }) }}
+                    description="按周期主动执行分析场景，产出报告并推送"
+                  >
+                    定时任务
+                  </Choice>
+                  <Choice
+                    checked={form.type === 'alert'}
+                    onClick={() => { if (!editingId) patch({ type: 'alert' }) }}
+                    description="接收告警中心推送的告警，自动触发诊断"
+                  >
+                    告警诊断
+                  </Choice>
+                </div>
+                {editingId && <p className="mt-[6px] text-[14px] text-[#a8abb2]">任务类型创建后不可修改，如需切换请新建配置。</p>}
+              </div>
+
+              <div className="mb-[14px]">
+                <label className={labelCls}><span className={requiredCls}>*</span>任务名称</label>
+                <input
+                  value={form.name}
+                  onChange={(e) => patch({ name: e.target.value })}
+                  placeholder={form.type === 'scheduled' ? '例如：核心集群 GPU 闲置算力周报' : '例如：生产 GPU 集群严重告警自动诊断'}
+                  className={inputCls}
+                />
+              </div>
+
+              {form.type === 'scheduled' ? (
+                <>
+                  <div className="mb-[14px]">
+                    <label className={labelCls}><span className={requiredCls}>*</span>任务场景</label>
+                    <select value={form.scene} onChange={(e) => patch({ scene: e.target.value })} className={inputCls}>
+                      {SCENE_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
+                    </select>
+                  </div>
+
+                  <div className="mb-[14px]">
+                    <label className={labelCls}>分析重点（选填）</label>
+                    <textarea
+                      value={form.focus}
+                      onChange={(e) => patch({ focus: e.target.value })}
+                      rows={2}
+                      placeholder="补充希望 AI 重点关注的指标、时间窗口或对比基线"
+                      className="w-full resize-none rounded-[4px] border border-[#dcdfe6] bg-white px-[10px] py-[8px] text-[15px] leading-[20px] text-[#1f2329] outline-none focus:border-[#166EFF]"
+                    />
+                  </div>
+
+                  <div className="mb-[14px] grid grid-cols-2 gap-[12px]">
+                    <div>
+                      <label className={labelCls}><span className={requiredCls}>*</span>调度周期</label>
+                      <select value={form.cron} onChange={(e) => patch({ cron: e.target.value })} className={inputCls}>
+                        {CRON_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
+                      </select>
+                      {form.cron === '自定义 Cron' && (
+                        <input
+                          value={form.customCron}
+                          onChange={(e) => patch({ customCron: e.target.value })}
+                          placeholder="0 9 * * 1"
+                          className={`${inputCls} mt-[6px] font-mono`}
+                        />
+                      )}
+                    </div>
+                    <div>
+                      <label className={labelCls}>下次运行</label>
+                      <div className="flex h-[34px] items-center rounded-[4px] border border-[#e6e8eb] bg-[#f7f8fa] px-[10px] text-[15px] text-[#606266]">
+                        {nextRunLabel(form.cron)}
+                      </div>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="mb-[14px]">
+                    <label className={labelCls}><span className={requiredCls}>*</span>告警级别</label>
+                    <div className="flex flex-wrap gap-[16px]">
+                      {ALERT_SEVERITY_OPTIONS.map((option) => (
+                        <label key={option} className="flex cursor-pointer items-center gap-[6px] text-[15px] text-[#1f2329]">
+                          <input
+                            type="checkbox"
+                            checked={form.severities.includes(option)}
+                            onChange={() => toggleIn('severities', option)}
+                            className="h-[14px] w-[14px] cursor-pointer accent-[#166EFF]"
+                          />
+                          {option}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="mb-[14px]">
+                    <label className={labelCls}><span className={requiredCls}>*</span>告警类别</label>
+                    <div className="flex flex-wrap gap-[16px]">
+                      {ALERT_CATEGORY_OPTIONS.map((option) => (
+                        <label key={option} className="flex cursor-pointer items-center gap-[6px] text-[15px] text-[#1f2329]">
+                          <input
+                            type="checkbox"
+                            checked={form.categories.includes(option)}
+                            onChange={() => toggleIn('categories', option)}
+                            className="h-[14px] w-[14px] cursor-pointer accent-[#166EFF]"
+                          />
+                          {option}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="mb-[14px]">
+                    <label className={labelCls}>告警策略筛选（选填）</label>
+                    <input
+                      value={form.strategyFilter}
+                      onChange={(e) => patch({ strategyFilter: e.target.value })}
+                      placeholder="输入告警策略名称精确匹配，例如 KubePodCrashLooping；留空表示不过滤"
+                      className={inputCls}
+                    />
+                  </div>
+
+                  <div className="mb-[14px]">
+                    <label className={labelCls}><span className={requiredCls}>*</span>诊断后动作</label>
+                    <div className="flex gap-[10px]">
+                      <Choice
+                        checked={form.execMode === 'diagnose_and_propose'}
+                        onClick={() => patch({ execMode: 'diagnose_and_propose' })}
+                        description="产出根因结论并生成待人工确认的处置审批单"
+                      >
+                        自动诊断 + 生成审批单
+                      </Choice>
+                      <Choice
+                        checked={form.execMode === 'diagnose_only'}
+                        onClick={() => patch({ execMode: 'diagnose_only' })}
+                        description="只输出诊断结论与建议，不生成任何变更动作"
+                      >
+                        仅自动诊断
+                      </Choice>
+                    </div>
+                  </div>
+
+                  <div className="mb-[14px] w-[220px]">
+                    <label className={labelCls}><span className={requiredCls}>*</span>同目标冷却时间</label>
+                    <select
+                      value={form.cooldownMinutes}
+                      onChange={(e) => patch({ cooldownMinutes: Number(e.target.value) })}
+                      className={inputCls}
+                    >
+                      {COOLDOWN_OPTIONS.map((option) => <option key={option} value={option}>{option} 分钟</option>)}
+                    </select>
+                    <p className="mt-[4px] text-[14px] text-[#a8abb2]">同一监控目标在冷却期内重复告警不再创建新任务。</p>
+                  </div>
+                </>
+              )}
+
+              {!editingId && form.type === 'scheduled' && (
+                <label className="mt-[14px] flex cursor-pointer items-center gap-[6px] text-[15px] text-[#1f2329]">
+                  <input
+                    type="checkbox"
+                    checked={form.runNow}
+                    onChange={(e) => patch({ runNow: e.target.checked })}
+                    className="h-[14px] w-[14px] cursor-pointer accent-[#166EFF]"
+                  />
+                  创建后立即运行一次
+                </label>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-[8px] border-t border-[#f0f0f0] px-[18px] py-[12px]">
+              <button type="button" onClick={() => setModalOpen(false)} className="h-[32px] cursor-pointer rounded-[4px] border border-[#dcdfe6] px-[14px] text-[15px] text-[#606266] hover:border-[#166EFF] hover:text-[#166EFF]">取消</button>
+              <button
+                type="button"
+                disabled={!canSubmit}
+                onClick={submit}
+                className={`h-[32px] rounded-[4px] px-[14px] text-[15px] text-white ${canSubmit ? 'cursor-pointer bg-[#166EFF] hover:bg-[#0958D9]' : 'cursor-not-allowed bg-[#a8c6ff]'}`}
+              >
+                {editingId ? '保存' : '确定'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleteTarget && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/30 p-4" onClick={() => setDeleteTarget(null)}>
+          <div className="w-full max-w-[420px] rounded-[8px] border border-[#e6e8eb] bg-white shadow-[0_16px_48px_rgba(0,0,0,0.18)]" onClick={(event) => event.stopPropagation()}>
+            <div className="px-[18px] pt-[18px] pb-[8px]">
+              <h2 className="text-[17px] font-semibold text-[#1f2329]">删除该任务计划？</h2>
+              <p className="mt-[8px] text-[15px] leading-[20px] text-[#606266]">
+                删除后不再触发新的运行，已生成的历史执行记录与审计留存不受影响。
+              </p>
+              <p className="mt-[6px] truncate text-[14px] text-[#8c8c8c]">{deleteTarget.name}</p>
+            </div>
+            <div className="flex justify-end gap-[8px] px-[18px] pt-[8px] pb-[16px]">
+              <button type="button" onClick={() => setDeleteTarget(null)} className="h-[32px] cursor-pointer rounded-[4px] border border-[#dcdfe6] px-[14px] text-[15px] text-[#606266] hover:border-[#166EFF] hover:text-[#166EFF]">取消</button>
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeConfigs(configs.filter((item) => item.id !== deleteTarget.id))
+                  setToast(`配置「${deleteTarget.name}」已删除`)
+                  setDeleteTarget(null)
+                }}
+                className="h-[32px] cursor-pointer rounded-[4px] bg-[#FF4D4F] px-[14px] text-[15px] text-white hover:bg-[#CF1322]"
+              >
+                删除
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

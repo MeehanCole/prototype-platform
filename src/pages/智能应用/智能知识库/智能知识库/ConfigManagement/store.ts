@@ -7,12 +7,16 @@
 import { useSyncExternalStore } from 'react'
 import {
   DEFAULT_PLATFORM_CONFIG,
+  DEFAULT_TASK_POLICY,
   type PlatformConfig,
+  type TaskPolicy,
 } from './platform'
 
 export type PlatformSettings = {
   /** 建库、上传与容量配额 */
   quota: PlatformConfig
+  /** 智能任务平台级防风暴策略 */
+  taskPolicy: TaskPolicy
 }
 
 export const PLATFORM_SETTINGS_KEY = 'ikb-platform-settings-v1'
@@ -21,15 +25,18 @@ const listeners = new Set<() => void>()
 
 function load(): PlatformSettings {
   if (typeof window === 'undefined') {
-    return { quota: DEFAULT_PLATFORM_CONFIG }
+    return { quota: DEFAULT_PLATFORM_CONFIG, taskPolicy: DEFAULT_TASK_POLICY }
   }
   try {
     const raw = window.localStorage.getItem(PLATFORM_SETTINGS_KEY)
-    if (!raw) return { quota: DEFAULT_PLATFORM_CONFIG }
+    if (!raw) return { quota: DEFAULT_PLATFORM_CONFIG, taskPolicy: DEFAULT_TASK_POLICY }
     const parsed = JSON.parse(raw) as Partial<PlatformSettings>
-    return { quota: { ...DEFAULT_PLATFORM_CONFIG, ...parsed.quota } }
+    return {
+      quota: { ...DEFAULT_PLATFORM_CONFIG, ...parsed.quota },
+      taskPolicy: { ...DEFAULT_TASK_POLICY, ...parsed.taskPolicy },
+    }
   } catch {
-    return { quota: DEFAULT_PLATFORM_CONFIG }
+    return { quota: DEFAULT_PLATFORM_CONFIG, taskPolicy: DEFAULT_TASK_POLICY }
   }
 }
 

@@ -3,12 +3,14 @@
  *
  * 外壳已抽为公共素材 `src/lib/platform-shell`，本文件只负责：
  *   1. 把 66px 顶栏 + 256px 侧栏套到知识库应用上；
- *   2. 把「应用内切换」的 activePage/onPageChange 翻译成菜单行 onClick。
+ *   2. 把「应用内切换」的 activePage/onPageChange 翻译成菜单行 onClick；
+ *   3. 智能任务是独立需求页，导航点击走真实路由，不再作为知识库内部子页。
  *
  * 历史：v0.1 从「智能诊断」1:1 复制了 lucide 版外壳（56px 顶栏 + 200px 侧栏 + 12宫格弹窗），
  * 现统一到平台外壳素材，视觉与「算力加速平台」保持一致。
  * 模块清单 = 九宫格面板「智能中心」列的 1:1 投影：智能应用（智能知识库）+ 系统设置（模型/工具/技能/参数配置）。
  */
+import { useNavigate } from 'react-router-dom'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
@@ -20,12 +22,13 @@ import aiChatAvatar from '@/assets/ai/ai-chat-avatar.png'
 // ─── 应用内子页面（单入口：状态切换，不注册路由）─────────────────────────────────
 
 /**
- * 应用内模块清单 = 九宫格面板「智能中心」列的 1:1 投影。
+ * 智能应用导航项。任务页是独立需求页，点击时通过真实路由跳转；其余模块仍是知识库应用的内部视图。
  * 分组与条目顺序跟 calspeedNav.tsx 保持一致，改一处要同步另一处。
  */
-export const KB_PAGES: { key: string; label: string; icon: string }[] = [
+export const KB_PAGES: { key: string; label: string; icon: string; path?: string }[] = [
   // 智能应用（所有登录用户）
   { key: 'kb', label: '智能知识库', icon: 'library' },
+  { key: 'task', label: '智能任务', icon: 'task', path: '/智能应用/智能任务/智能任务' },
   // 系统设置（仅平台管理员可见）
   { key: 'model', label: '模型管理', icon: 'infer' },
   { key: 'tool', label: '工具管理', icon: 'consolehex' },
@@ -62,6 +65,22 @@ export function PlatformShell({
   onPageChange: (page: string) => void
 }) {
   const [navOpen, setNavOpen] = useState(false)
+  const navigate = useNavigate()
+
+  const navigateToPage = (key: string) => {
+    const page = KB_PAGES.find((p) => p.key === key)
+    if (page?.path) {
+      navigate(page.path)
+      return
+    }
+    onPageChange(key)
+  }
+
+  const handleProductNavItem = (item: { label: string }) => {
+    setNavOpen(false)
+    const target = KB_PAGES.find((page) => page.label === item.label)
+    if (target) navigateToPage(target.key)
+  }
 
   const item = (key: string): ShellNavRow => {
     const page = KB_PAGES.find((p) => p.key === key)!
@@ -71,13 +90,13 @@ export function PlatformShell({
       icon: page.icon,
       lvl: 2,
       active: activePage === key,
-      onClick: () => onPageChange(key),
+      onClick: () => navigateToPage(key),
     }
   }
 
   const rows: ShellNavRow[] = [
     { kind: 'section', label: '智能应用' },
-    ...['kb'].map(item),
+    ...['kb', 'task'].map(item),
     { kind: 'section', label: '系统设置' },
     ...['model', 'tool', 'skill', 'param'].map(item),
   ]
@@ -96,7 +115,7 @@ export function PlatformShell({
         <div className="flex-1 flex flex-col overflow-hidden bg-[#F5F7FA] relative">{children}</div>
         {/* 9 宫格产品导航：整页浮层，盖住侧栏 + 内容 */}
         {navOpen && (
-          <ProductNav columns={CALSPEED_PRODUCT_NAV} onClose={() => setNavOpen(false)} onItemClick={() => setNavOpen(false)} />
+          <ProductNav columns={CALSPEED_PRODUCT_NAV} onClose={() => setNavOpen(false)} onItemClick={handleProductNavItem} />
         )}
       </div>
     </div>

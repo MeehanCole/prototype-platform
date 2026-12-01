@@ -205,6 +205,14 @@ export const SHELL_ICONS: Record<string, ReactNode> = {
       <path d="M7.5 10.8h3.5" />
     </>
   ),
+  /** 智能中心 · 任务（计划任务 / 调度） */
+  task: (
+    <>
+      <rect x="4" y="4.5" width="13" height="13" rx="2" />
+      <path d="M7.5 3v3M13.5 3v3M4 9h13" />
+      <path d="m8.5 13 1.6 1.6 3-3.2" />
+    </>
+  ),
   /** 智能中心 · 知识库（文档库） */
   library: (
     <>
