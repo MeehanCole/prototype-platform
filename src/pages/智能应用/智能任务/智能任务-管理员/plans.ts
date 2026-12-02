@@ -32,14 +32,22 @@ export interface ScheduledConfig extends BaseConfig {
   notifyOnlyOnRisk: boolean
 }
 
-/** 告警诊断：接收告警中心 Webhook 后自动诊断，只筛选级别 / 类别 / 对象 */
+export type AlertCategory = '内置告警' | '指标告警' | '日志告警' | '事件告警'
+
+export interface AlertStrategyOption {
+  name: string
+  category: AlertCategory
+}
+
+/** 告警诊断：接收告警中心 Webhook 后自动诊断，按级别 / 类别 / 告警策略筛选 */
 export interface AlertConfig extends BaseConfig {
   type: 'alert'
   severities: string[]
   categories: string[]
   scopeMode: 'all' | 'custom'
   scopeTargets: string[]
-  strategyFilter: string
+  /** 告警策略多选列表；空数组表示不过滤，多选之间取并集 (OR) */
+  strategyFilter: string[]
   execMode: 'diagnose_and_propose' | 'diagnose_only'
   cooldownMinutes: number
 }
@@ -75,7 +83,24 @@ export const CRON_OPTIONS = ['每天 08:00', '每天 08:30', '每周一 09:00', 
 export const CHANNEL_OPTIONS = ['蓝信', '企业微信', '邮件']
 
 export const ALERT_SEVERITY_OPTIONS = ['严重 (Critical)', '重要 (Warning)', '一般 (Info)']
-export const ALERT_CATEGORY_OPTIONS = ['指标告警', '日志告警', '事件告警']
+export const ALERT_CATEGORY_OPTIONS: AlertCategory[] = ['内置告警', '指标告警', '日志告警', '事件告警']
+
+/** 告警中心 4 类告警策略候选（与「告警类别」一一对应，支持按类别联动筛选与多选） */
+export const ALERT_STRATEGY_OPTIONS: AlertStrategyOption[] = [
+  { name: 'KubePodCrashLooping', category: '内置告警' },
+  { name: 'KubePodOOMKilled', category: '内置告警' },
+  { name: 'NodeDiskUsageHigh', category: '内置告警' },
+  { name: 'KubeNodeNotReady', category: '内置告警' },
+  { name: 'GatewayP99LatencyHigh', category: '指标告警' },
+  { name: 'GPUXidErrorRateHigh', category: '指标告警' },
+  { name: 'Inference5xxSpike', category: '指标告警' },
+  { name: 'OOMKillerLogBurst', category: '日志告警' },
+  { name: 'InferenceTimeoutLogSpike', category: '日志告警' },
+  { name: 'EtcdSlowApplyLog', category: '日志告警' },
+  { name: 'PodEvictedEvent', category: '事件告警' },
+  { name: 'ImagePullBackOffEvent', category: '事件告警' },
+  { name: 'NodeOOMEvent', category: '事件告警' },
+]
 export const ALERT_SCOPE_TARGETS = [
   'prod-gpu-cluster-01',
   'magic-pd2 / modelmagic-service',
@@ -189,10 +214,10 @@ export const TASK_CONFIGS: TaskConfigItem[] = [
     type: 'alert',
     name: '生产 GPU 集群严重告警自动诊断',
     severities: ['严重 (Critical)'],
-    categories: ['指标告警', '事件告警'],
+    categories: ['内置告警', '指标告警'],
     scopeMode: 'custom',
     scopeTargets: ['prod-gpu-cluster-01'],
-    strategyFilter: '',
+    strategyFilter: ['KubePodCrashLooping', 'KubePodOOMKilled'],
     execMode: 'diagnose_and_propose',
     cooldownMinutes: 30,
     enabled: true,
@@ -210,7 +235,7 @@ export const TASK_CONFIGS: TaskConfigItem[] = [
     categories: ['日志告警'],
     scopeMode: 'custom',
     scopeTargets: ['magic-pd2 / modelmagic-service', 'magic-pd2 / ai-serving'],
-    strategyFilter: 'KubePodCrashLooping',
+    strategyFilter: ['OOMKillerLogBurst'],
     execMode: 'diagnose_and_propose',
     cooldownMinutes: 15,
     enabled: true,
@@ -228,7 +253,7 @@ export const TASK_CONFIGS: TaskConfigItem[] = [
     categories: ['事件告警'],
     scopeMode: 'all',
     scopeTargets: [],
-    strategyFilter: '',
+    strategyFilter: [],
     execMode: 'diagnose_only',
     cooldownMinutes: 60,
     enabled: false,

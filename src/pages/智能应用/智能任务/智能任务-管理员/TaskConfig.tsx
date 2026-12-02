@@ -6,8 +6,8 @@
  * - 全局并发上限、告警恢复自动关闭等防风暴参数属于平台「系统设置 → 参数配置」，本页不承载；
  * - 新建时先选任务类型（定时任务 / 告警诊断），再按类型展开字段；编辑时类型不可改。
  */
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ChevronDown, Search, X } from 'lucide-react'
 import { SearchBar } from '@/lib/search-bar'
 import { TablePagination } from '@/lib/table-pagination'
 import { NewTag } from './feature-tags'
@@ -15,6 +15,7 @@ import {
   ADMIN_SCENE_OPTIONS,
   ALERT_CATEGORY_OPTIONS,
   ALERT_SEVERITY_OPTIONS,
+  ALERT_STRATEGY_OPTIONS,
   COOLDOWN_OPTIONS,
   CRON_OPTIONS,
   SCENE_OPTIONS,
@@ -22,6 +23,7 @@ import {
   USER_SCENE_OPTIONS,
   nextRunLabel,
   shortSeverity,
+  type AlertCategory,
   type AlertConfig,
   type ConfigType,
   type ScheduledConfig,
@@ -128,6 +130,210 @@ function Choice({
   )
 }
 
+/** 告警策略可搜索多选组件: 随已选告警类别联动过滤，面板内支持按 4 类策略 Tab 切换与关键词搜索 */
+function StrategyMultiSelect({
+  value,
+  allowedCategories,
+  onChange,
+}: {
+  value: string[]
+  allowedCategories: string[]
+  onChange: (next: string[]) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [activeTab, setActiveTab] = useState<'all' | AlertCategory>('all')
+  const rootRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const onDocClick = (event: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
+        setOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', onDocClick)
+    return () => document.removeEventListener('mousedown', onDocClick)
+  }, [open])
+
+  const tabs = useMemo(
+    () => ALERT_CATEGORY_OPTIONS.filter((cat) => allowedCategories.includes(cat)),
+    [allowedCategories],
+  )
+
+  const effectiveTab: 'all' | AlertCategory =
+    activeTab === 'all' || tabs.includes(activeTab) ? activeTab : 'all'
+
+  const candidates = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return ALERT_STRATEGY_OPTIONS.filter((opt) => {
+      if (!allowedCategories.includes(opt.category)) return false
+      if (effectiveTab !== 'all' && opt.category !== effectiveTab) return false
+      if (!q) return true
+      return opt.name.toLowerCase().includes(q) || opt.category.includes(q)
+    })
+  }, [allowedCategories, effectiveTab, query])
+
+  const toggle = (name: string) => {
+    onChange(value.includes(name) ? value.filter((item) => item !== name) : [...value, name])
+  }
+
+  return (
+    <div ref={rootRef} className="relative">
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={() => setOpen((prev) => !prev)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            setOpen((prev) => !prev)
+          }
+        }}
+        className={`flex min-h-[34px] w-full cursor-pointer flex-wrap items-center gap-[6px] rounded-[4px] border bg-white py-[4px] pl-[10px] pr-[30px] text-[14px] transition-colors ${
+          open ? 'border-[#166EFF]' : 'border-[#dcdfe6] hover:border-[#c0c4cc]'
+        }`}
+      >
+        {value.length === 0 ? (
+          <span className="text-[14px] text-[#a8abb2]">
+            选填，可搜索并多选告警策略；留空表示不过滤
+          </span>
+        ) : (
+          value.map((name) => {
+            const cat = ALERT_STRATEGY_OPTIONS.find((item) => item.name === name)?.category
+            return (
+              <span
+                key={name}
+                className="inline-flex items-center gap-[4px] rounded-[3px] bg-[#ECF1FD] px-[7px] py-[2px] text-[12px] text-[#166EFF]"
+              >
+                <span>{name}</span>
+                {cat && <span className="text-[11px] text-[#4E5969]">({cat.replace('告警', '')})</span>}
+                <button
+                  type="button"
+                  aria-label={`移除 ${name}`}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    toggle(name)
+                  }}
+                  className="ml-[1px] cursor-pointer text-[#4E5969] hover:text-[#1D2129]"
+                >
+                  <X className="h-[11px] w-[11px]" />
+                </button>
+              </span>
+            )
+          })
+        )}
+        <div className="absolute right-[8px] top-1/2 flex -translate-y-1/2 items-center gap-[4px] text-[#8c8c8c]">
+          {value.length > 0 && (
+            <button
+              type="button"
+              title="清空已选策略"
+              aria-label="清空已选策略"
+              onClick={(e) => {
+                e.stopPropagation()
+                onChange([])
+              }}
+              className="flex h-[16px] w-[16px] cursor-pointer items-center justify-center rounded-full hover:bg-[#f2f3f5] hover:text-[#1f2329]"
+            >
+              <X className="h-[12px] w-[12px]" />
+            </button>
+          )}
+          <ChevronDown className={`h-[14px] w-[14px] transition-transform ${open ? 'rotate-180' : ''}`} />
+        </div>
+      </div>
+
+      {open && (
+        <div className="absolute left-0 right-0 top-[calc(100%+4px)] z-30 overflow-hidden rounded-[6px] border border-[#e6e8eb] bg-white shadow-[0_8px_24px_rgba(0,0,0,0.12)]">
+          <div className="border-b border-[#f0f0f0] px-[10px] py-[8px]">
+            <div className="flex h-[30px] items-center gap-[6px] rounded-[4px] border border-[#dcdfe6] bg-white px-[8px] focus-within:border-[#166EFF]">
+              <Search className="h-[13px] w-[13px] shrink-0 text-[#8c8c8c]" />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="搜索告警策略名称..."
+                className="w-full bg-transparent text-[13px] text-[#1f2329] outline-none"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  className="cursor-pointer text-[#8c8c8c] hover:text-[#1f2329]"
+                >
+                  <X className="h-[12px] w-[12px]" />
+                </button>
+              )}
+            </div>
+            <div className="mt-[8px] flex flex-wrap gap-[6px]">
+              <button
+                type="button"
+                onClick={() => setActiveTab('all')}
+                className={`cursor-pointer rounded-[3px] px-[8px] py-[2px] text-[12px] transition-colors ${
+                  effectiveTab === 'all'
+                    ? 'bg-[#166EFF] text-white'
+                    : 'bg-[#f5f7fa] text-[#606266] hover:bg-[#e8f0ff] hover:text-[#166EFF]'
+                }`}
+              >
+                全部 ({ALERT_STRATEGY_OPTIONS.filter((o) => allowedCategories.includes(o.category)).length})
+              </button>
+              {tabs.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setActiveTab(cat)}
+                  className={`cursor-pointer rounded-[3px] px-[8px] py-[2px] text-[12px] transition-colors ${
+                    effectiveTab === cat
+                      ? 'bg-[#166EFF] text-white'
+                      : 'bg-[#f5f7fa] text-[#606266] hover:bg-[#e8f0ff] hover:text-[#166EFF]'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="max-h-[196px] overflow-y-auto py-[4px]">
+            {allowedCategories.length === 0 ? (
+              <div className="px-[12px] py-[16px] text-center text-[13px] text-[#8c8c8c]">
+                请先在上方至少勾选一个告警类别
+              </div>
+            ) : candidates.length === 0 ? (
+              <div className="px-[12px] py-[16px] text-center text-[13px] text-[#8c8c8c]">
+                未找到匹配的告警策略
+              </div>
+            ) : (
+              candidates.map((opt) => {
+                const checked = value.includes(opt.name)
+                return (
+                  <label
+                    key={opt.name}
+                    className={`flex cursor-pointer items-center justify-between gap-[10px] px-[12px] py-[7px] text-[13px] hover:bg-[#f5f7fa] ${
+                      checked ? 'bg-[#F2F7FF]' : ''
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-[8px]">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggle(opt.name)}
+                        className="h-[14px] w-[14px] shrink-0 cursor-pointer accent-[#166EFF]"
+                      />
+                      <span className="truncate text-[#1f2329]">{opt.name}</span>
+                    </span>
+                    <span className="shrink-0 rounded-[3px] bg-[#f2f3f5] px-[6px] py-[1px] text-[11px] text-[#606266]">
+                      {opt.category}
+                    </span>
+                  </label>
+                )
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 type ChoiceField = 'severities' | 'categories'
 
 interface ConfigForm {
@@ -142,7 +348,7 @@ interface ConfigForm {
   // 告警诊断
   severities: string[]
   categories: string[]
-  strategyFilter: string
+  strategyFilter: string[]
   execMode: AlertConfig['execMode']
   cooldownMinutes: number
 }
@@ -156,8 +362,8 @@ const EMPTY_FORM: ConfigForm = {
   customCron: '',
   runNow: true,
   severities: ['严重 (Critical)', '重要 (Warning)'],
-  categories: ['指标告警', '日志告警', '事件告警'],
-  strategyFilter: '',
+  categories: [...ALERT_CATEGORY_OPTIONS],
+  strategyFilter: [],
   execMode: 'diagnose_and_propose',
   cooldownMinutes: 30,
 }
@@ -237,7 +443,15 @@ export function TaskConfigPage({
   const toggleIn = (key: ChoiceField, value: string) => {
     setForm((prev) => {
       const list = prev[key]
-      return { ...prev, [key]: list.includes(value) ? list.filter((v) => v !== value) : [...list, value] }
+      const nextList = list.includes(value) ? list.filter((v) => v !== value) : [...list, value]
+      if (key === 'categories') {
+        const nextStrategies = prev.strategyFilter.filter((name) => {
+          const cat = ALERT_STRATEGY_OPTIONS.find((opt) => opt.name === name)?.category
+          return !cat || nextList.includes(cat)
+        })
+        return { ...prev, categories: nextList, strategyFilter: nextStrategies }
+      }
+      return { ...prev, [key]: nextList }
     })
   }
 
@@ -296,7 +510,7 @@ export function TaskConfigPage({
       title: config.name,
       trigger: isScheduled ? `手动触发（${config.cron}）` : '手动触发（告警诊断配置）',
       target: isScheduled ? config.scope : config.scopeMode === 'all' ? '全部集群' : config.scopeTargets.join('、'),
-      source: isScheduled ? config.scene : config.strategyFilter || '告警策略自动触发',
+      source: isScheduled ? config.scene : config.strategyFilter.join(' / ') || '告警策略自动触发',
       summaryTag: '[报告已生成]',
       summaryShort: isScheduled ? `${config.scene}已生成结构化报告` : '已按配置范围完成一次诊断演练',
       triggerTime: `${date} ${clock}`,
@@ -356,7 +570,7 @@ export function TaskConfigPage({
           categories: form.categories,
           scopeMode: existing?.type === 'alert' ? existing.scopeMode : 'all',
           scopeTargets: existing?.type === 'alert' ? existing.scopeTargets : [],
-          strategyFilter: form.strategyFilter.trim(),
+          strategyFilter: form.strategyFilter,
           execMode: form.execMode,
           cooldownMinutes: form.cooldownMinutes,
           lastRun: existing?.lastRun,
@@ -490,8 +704,13 @@ export function TaskConfigPage({
                             <div className="truncate text-[#303133]">
                               {item.severities.map(shortSeverity).join(' / ')} · {item.categories.join(' / ')}
                             </div>
-                            <div className="mt-[2px] truncate text-[13px] text-[#8c8c8c]">
-                              {item.strategyFilter ? `策略 ${item.strategyFilter}` : `冷却 ${item.cooldownMinutes} 分钟`}
+                            <div
+                              className="mt-[2px] truncate text-[13px] text-[#8c8c8c]"
+                              title={item.strategyFilter.length > 0 ? item.strategyFilter.join('、') : undefined}
+                            >
+                              {item.strategyFilter.length > 0
+                                ? `策略 ${item.strategyFilter[0]}${item.strategyFilter.length > 1 ? ` 等 ${item.strategyFilter.length} 项` : ''}`
+                                : `冷却 ${item.cooldownMinutes} 分钟`}
                             </div>
                           </>
                         )}
@@ -734,12 +953,11 @@ export function TaskConfigPage({
                     </div>
                   </FormRow>
 
-                  <FormRow label="告警策略">
-                    <input
+                  <FormRow label="告警策略" alignTop>
+                    <StrategyMultiSelect
                       value={form.strategyFilter}
-                      onChange={(e) => patch({ strategyFilter: e.target.value })}
-                      placeholder="选填，输入告警策略名称精确匹配，如 KubePodCrashLooping；留空表示不过滤"
-                      className={inputCls}
+                      allowedCategories={form.categories}
+                      onChange={(next) => patch({ strategyFilter: next })}
                     />
                   </FormRow>
 
