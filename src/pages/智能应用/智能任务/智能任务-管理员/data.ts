@@ -19,6 +19,8 @@ export interface TaskRecord {
   id: string
   type: TaskType
   status: TaskStatus
+  /** 归属范围: platform 仅管理员可见(节点/系统组件), project 按所属项目 RBAC 对普通用户可见 */
+  scope?: 'platform' | 'project'
   title: string
   trigger: string
   target: string
@@ -100,8 +102,8 @@ export const TASKS: TaskRecord[] = [
     },
   },
   {
-    id: 'TASK-20261129-02', type: 'scheduled', status: 'completed',
-    title: '算力集群每日巡检与 GPU 容量分析报告', trigger: '定时触发 (每天 08:00)', target: 'prod-gpu-cluster-01 (全部节点)', source: 'GPU 算力与闲置分析',
+    id: 'TASK-20261129-02', type: 'scheduled', status: 'completed', scope: 'platform',
+    title: '算力集群每日巡检与 GPU 容量分析报告', trigger: '定时触发 (每天 08:00)', target: 'prod-gpu-cluster-01 (全部节点)', source: '全平台 GPU 闲置算力与回收分析',
     summaryTag: '[发现3项风险]', summaryShort: '扫描 12 节点 48 项指标，发现 1 项高危与 2 项中危风险',
     triggerTime: '2026-11-29 08:00:00', duration: '2分42秒',
     detail: {
@@ -183,7 +185,7 @@ export const TASKS: TaskRecord[] = [
     },
   },
   {
-    id: 'TASK-20261129-04', type: 'alert', status: 'running',
+    id: 'TASK-20261129-04', type: 'alert', status: 'running', scope: 'platform',
     title: '节点磁盘使用率超 85% 排查', trigger: '告警策略自动触发', target: 'monitoring-system / node-10.10.60.62', source: 'Node Disk Usage',
     summaryTag: '[步骤 3/4]', summaryShort: '正在扫描悬空镜像与大日志文件',
     triggerTime: '2026-11-29 16:58:12', duration: '16秒',
@@ -198,7 +200,7 @@ export const TASKS: TaskRecord[] = [
     },
   },
   {
-    id: 'TASK-20261128-09', type: 'scheduled', status: 'failed',
+    id: 'TASK-20261128-09', type: 'scheduled', status: 'failed', scope: 'platform',
     title: '核心组件证书与配额周度巡检', trigger: '定时触发 (每周一 09:00)', target: 'prod-gpu-cluster-01 (核心组件)', source: '平台巡检 AI 风险研判',
     summaryTag: '[执行失败]', summaryShort: 'Prometheus 查询超时，巡检工作流中断',
     triggerTime: '2026-11-28 09:00:00', duration: '1小时12分31秒',
@@ -229,6 +231,59 @@ export const TASKS: TaskRecord[] = [
       kpi: [{ label: '检查项', value: '12 / 36' }, { label: '高危风险', value: '-' }, { label: '优化建议', value: '-' }, { label: '覆盖节点', value: '12' }],
       traces: [{ id: 't1', step: '采集配额指标', tool: 'prom_query_quota', duration: '30.2s', status: 'failed', raw: 'ERROR context deadline exceeded (30s timeout)' }],
       audits: [{ time: '09:00:31', actor: '系统', action: '任务失败', detail: 'prom_query_quota 超时' }],
+    },
+  },
+  {
+    id: 'TASK-20261130-05', type: 'scheduled', status: 'completed', scope: 'project',
+    title: '推理服务 P99 延迟与异常日报', trigger: '定时触发 (每天 09:00)', target: 'magic-pd2 / ai-serving', source: '推理服务性能与异常日报',
+    summaryTag: '[含 2 项异常]', summaryShort: 'vllm-qwen-72b 晚高峰 P99 上升 18%，5xx 错误率 0.3%',
+    triggerTime: '2026-11-30 09:00:00', duration: '28秒',
+    detail: {
+      summaryTitle: 'AI 业务分析结论',
+      summaryText: '近 24 小时本项目 4 个在线推理服务整体可用率 99.7%，其中 vllm-qwen-72b 晚高峰 P99 延迟升至 680ms（环比 +18%），建议低峰期清理 KV-Cache 碎片并检查批量并发上限。',
+      kbRefs: ['推理服务最佳实践 / vLLM 延迟调优指南'],
+      report: {
+        meta: [
+          { label: '分析范围', value: 'magic-pd2 / ai-serving（4 个推理服务）' },
+          { label: '数据窗口', value: '近 24 小时（2026-11-29 09:00 ~ 11-30 09:00）' },
+          { label: '核心发现', value: '1 项 P99 延迟升高，1 项 5xx 偶发超时' },
+          { label: '整体评分', value: '良好（可用率 99.7%）' },
+        ],
+        conclusion: '本项目 4 个推理服务中，vllm-qwen-72b 在 20:00-22:00 晚高峰请求排队明显，P99 延迟由 576ms 升至 680ms；bge-m3-embed 与 reranker-v2 表现稳定。建议适当调高 max-num-seqs 或开启前缀缓存。',
+        tableTitle: '推理服务核心指标对比',
+        tableColumns: ['服务名称', 'P99 延迟', '5xx 错误率', '显存水位'],
+        tableRows: [
+          ['vllm-qwen-72b', '680 ms (+18%)', '0.3%', '91.2%'],
+          ['bge-m3-embed', '42 ms (-3%)', '0.0%', '48.5%'],
+          ['reranker-v2', '65 ms (+1%)', '0.0%', '52.0%'],
+        ],
+        recommendations: [
+          { priority: 'P1', title: '为 vllm-qwen-72b 开启前缀缓存', detail: '针对重复系统提示词场景可降低约 20% 首字延迟并减少显存抖动。' },
+          { priority: 'P2', title: '复核晚高峰限流与超时阈值', detail: '将网关下游读超时由 30s 调整至 45s，减少长文本生成触发的偶发 504。' },
+        ],
+      },
+      kpi: [{ label: '推理服务', value: '4 个' }, { label: '整体可用率', value: '99.7%' }, { label: 'P99 峰值', value: '680ms' }, { label: '优化建议', value: '2 条' }],
+      traces: [
+        { id: 't1', step: '采集推理服务延迟与错误率', tool: 'prom_query_serving_metrics', duration: '3.2s', status: 'completed', raw: '{"services":4,"max_p99_ms":680}' },
+        { id: 't2', step: '聚合结构化日报', tool: 'llm_summarize_report', duration: '12.4s', status: 'completed', raw: '{"anomalies":2}' },
+      ],
+      audits: [{ time: '09:00:28', actor: '系统', action: '生成报告', detail: '定时触发完成，已推送至企业微信' }],
+    },
+  },
+  {
+    id: 'TASK-20261129-06', type: 'scheduled', status: 'completed', scope: 'project',
+    title: '下班前开发机 GPU 闲置提醒', trigger: '定时触发 (每天 18:00)', target: 'magic-pd2 / dev-workspace', source: '个人算力实例闲置提醒',
+    summaryTag: '[发现 1 台闲置]', summaryShort: 'jupyter-exp-04 已连续 26 小时 GPU 利用率 < 2%',
+    triggerTime: '2026-11-29 18:00:00', duration: '19秒',
+    detail: {
+      summaryTitle: '个人算力闲置排查结论',
+      summaryText: '检测到本人名下开发机 jupyter-exp-04（占用 2 张 A100）自昨日 16:00 起 GPU 利用率持续低于 2%，无活跃训练进程，建议下班前保存代码并暂停实例以释放项目配额。',
+      kbRefs: ['开发机使用规范 / 容器实例自动关机说明'],
+      kpi: [{ label: '扫描实例', value: '3 台' }, { label: '闲置实例', value: '1 台' }, { label: '可释放卡数', value: '2 卡' }, { label: '连续闲置', value: '26h' }],
+      traces: [
+        { id: 't1', step: '查询本人容器实例与 GPU 利用率', tool: 'dcgm_query_user_instances', duration: '2.1s', status: 'completed', raw: '{"idle":["jupyter-exp-04"]}' },
+      ],
+      audits: [{ time: '18:00:19', actor: '系统', action: '发送提醒', detail: '已通过蓝信发送闲置提醒' }],
     },
   },
 ]

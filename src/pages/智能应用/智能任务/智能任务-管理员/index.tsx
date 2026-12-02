@@ -8,7 +8,7 @@
  * - 不承载真实后端写操作,审批与状态流转为原型演示。
  */
 import { useState } from 'react'
-import { PlatformShell, type TaskSubPage } from './_shared'
+import { PlatformShell, type TaskSubPage, type TaskUserRole } from './_shared'
 import { TaskListPage } from './TaskList'
 import { TaskDetailPage } from './TaskDetail'
 import { AgentChatDrawer } from './AgentChatDrawer'
@@ -45,13 +45,29 @@ function buildRerunTask(task: TaskRecord): TaskRecord {
   }
 }
 
-export default function IntelligentTaskApp({ __showFeat = false }: { __showFeat?: boolean }) {
+export function IntelligentTaskApp({
+  __showFeat = false,
+  role = 'admin',
+}: {
+  __showFeat?: boolean
+  role?: TaskUserRole
+}) {
   const [docCode, setDocCode] = useState<string | null>(null)
   const [subPage, setSubPage] = useState<TaskSubPage>('records')
   const [selected, setSelected] = useState<TaskRecord | null>(null)
   const [tasks, setTasks] = useState<TaskRecord[]>(TASKS)
   const [configs, setConfigs] = useState<TaskConfigItem[]>(TASK_CONFIGS)
   const [sessionTask, setSessionTask] = useState<TaskRecord | null>(null)
+
+  /** 普通用户仅可见项目业务类定时任务执行记录, 平台运维定时任务与告警诊断仅管理员可见 */
+  const visibleTasks =
+    role === 'admin'
+      ? tasks
+      : tasks.filter((item) => item.type === 'scheduled' && item.scope !== 'platform')
+  const safeSubPage: TaskSubPage =
+    role !== 'admin' && (subPage === 'model' || subPage === 'tool' || subPage === 'skill' || subPage === 'param')
+      ? 'records'
+      : subPage
 
   const addRun = (task: TaskRecord) => {
     setTasks((prev) => [task, ...prev])
@@ -61,7 +77,7 @@ export default function IntelligentTaskApp({ __showFeat = false }: { __showFeat?
 
   /** 从任务计划的「最近执行」跳到执行记录详情 */
   const openRun = (taskId: string) => {
-    const target = tasks.find((item) => item.id === taskId)
+    const target = visibleTasks.find((item) => item.id === taskId)
     setSubPage('records')
     setSelected(target ?? null)
   }
@@ -78,8 +94,8 @@ export default function IntelligentTaskApp({ __showFeat = false }: { __showFeat?
       accent="hsl(243 75% 59%)"
       onOpenDoc={setDocCode}
     >
-      <PlatformShell activePage={subPage} onPageChange={(page) => { setSubPage(page); setSelected(null) }}>
-        {subPage === 'records' ? (
+      <PlatformShell activePage={safeSubPage} role={role} onPageChange={(page) => { setSubPage(page); setSelected(null) }}>
+        {safeSubPage === 'records' ? (
           selected ? (
             <TaskDetailPage
               task={selected}
@@ -97,23 +113,25 @@ export default function IntelligentTaskApp({ __showFeat = false }: { __showFeat?
             />
           ) : (
             <TaskListPage
-              tasks={tasks}
+              role={role}
+              tasks={visibleTasks}
               onOpen={setSelected}
               onRerun={rerun}
               onOpenSession={setSessionTask}
               onDelete={(task) => setTasks((prev) => prev.filter((item) => item.id !== task.id))}
             />
           )
-        ) : subPage === 'param' ? (
+        ) : safeSubPage === 'param' ? (
           <TaskParamConfigPage />
-        ) : subPage === 'model' ? (
+        ) : safeSubPage === 'model' ? (
           <ModelManagementPage />
-        ) : subPage === 'tool' ? (
+        ) : safeSubPage === 'tool' ? (
           <ToolManagementPage />
-        ) : subPage === 'skill' ? (
+        ) : safeSubPage === 'skill' ? (
           <SkillManagementPage />
         ) : (
           <TaskConfigPage
+            role={role}
             configs={configs}
             onChangeConfigs={setConfigs}
             onRunCreated={addRun}
@@ -136,5 +154,7 @@ export default function IntelligentTaskApp({ __showFeat = false }: { __showFeat?
     </DocProvider>
   )
 }
+
+export default IntelligentTaskApp
 
 export const SMART_TASK_MOCK_COUNT = TASKS.length

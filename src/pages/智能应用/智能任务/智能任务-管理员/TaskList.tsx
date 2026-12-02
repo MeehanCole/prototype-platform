@@ -4,6 +4,7 @@ import { CircleHelp } from 'lucide-react'
 import { SearchBar } from '@/lib/search-bar'
 import { TablePagination } from '@/lib/table-pagination'
 import { type TaskRecord, type TaskType } from './data'
+import type { TaskUserRole } from './_shared'
 import { NewTag } from './feature-tags'
 import { StatusBadge } from './StatusBadge'
 
@@ -27,18 +28,21 @@ function HeaderHint({ text }: { text: string }) {
   )
 }
 export function TaskListPage({
+  role = 'admin',
   tasks,
   onOpen,
   onDelete,
   onRerun,
   onOpenSession,
 }: {
+  role?: TaskUserRole
   tasks: TaskRecord[]
   onOpen: (task: TaskRecord) => void
   onDelete: (task: TaskRecord) => void
   onRerun: (task: TaskRecord) => void
   onOpenSession: (task: TaskRecord) => void
 }) {
+  const isAdmin = role === 'admin'
   const [keyword, setKeyword] = useState('')
   const [searchField, setSearchField] = useState('nameId')
   const [typeValue, setTypeValue] = useState<'alert' | 'scheduled'>('alert')
@@ -46,10 +50,12 @@ export function TaskListPage({
   const [pageSize, setPageSize] = useState(10)
   const [deleteTarget, setDeleteTarget] = useState<TaskRecord | null>(null)
 
-  const searchFields = [
-    { label: '任务名&ID', value: 'nameId' },
-    { label: '任务类型', value: 'type' },
-  ]
+  const searchFields = isAdmin
+    ? [
+        { label: '任务名&ID', value: 'nameId' },
+        { label: '任务类型', value: 'type' },
+      ]
+    : [{ label: '任务名&ID', value: 'nameId' }]
 
   const resetFilters = () => {
     setKeyword('')
@@ -66,13 +72,13 @@ export function TaskListPage({
   }
 
   const filtered = useMemo(() => {
-    if (searchField === 'type') {
+    if (isAdmin && searchField === 'type') {
       return tasks.filter((t) => t.type === typeValue)
     }
     const q = keyword.trim().toLowerCase()
     if (!q) return tasks
     return tasks.filter((t) => `${t.title} ${t.id} ${t.source}`.toLowerCase().includes(q))
-  }, [keyword, searchField, typeValue, tasks])
+  }, [isAdmin, keyword, searchField, typeValue, tasks])
 
   const isActive = (task: TaskRecord) => task.status === 'running' || task.status === 'pending'
 
@@ -85,7 +91,9 @@ export function TaskListPage({
             <NewTag code="FR-TASK-2" compact />
           </div>
           <p className="text-[15px] text-[#6c6c6c]">
-            统一查看智能任务的执行结果：告警诊断任务由告警中心 Webhook 触发，定时任务按配置周期运行；配置请到左侧「任务计划」。
+            {isAdmin
+              ? '统一查看智能任务的执行结果：告警诊断任务由告警中心 Webhook 触发，定时任务按配置周期运行；配置请到左侧「任务计划」。'
+              : '查看本人定时任务的执行结果与分析报告；配置计划请到左侧「任务计划」。'}
           </p>
         </div>
 
@@ -140,7 +148,13 @@ export function TaskListPage({
                     <th className="whitespace-nowrap px-[12px]">
                       <span className="inline-flex items-center gap-[4px]">
                         触发来源
-                        <HeaderHint text="取自任务计划中的来源：告警诊断显示配置的告警策略 / 告警名称，定时任务显示配置的任务场景。" />
+                        <HeaderHint
+                          text={
+                            isAdmin
+                              ? '取自任务计划中的来源：告警诊断显示配置的告警策略 / 告警名称，定时任务显示配置的任务场景。'
+                              : '取自定时任务计划配置的任务场景。'
+                          }
+                        />
                       </span>
                     </th>
                     <th className="whitespace-nowrap px-[12px]">

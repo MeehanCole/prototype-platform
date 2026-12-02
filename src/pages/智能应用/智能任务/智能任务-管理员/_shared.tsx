@@ -11,11 +11,12 @@ import { PlatformHeader, SideNav, type ShellNavRow } from '@/lib/platform-shell'
 import { ProductNav, CALSPEED_PRODUCT_NAV } from '@/lib/product-nav'
 
 export type TaskSubPage = 'records' | 'config' | 'model' | 'tool' | 'skill' | 'param'
+export type TaskUserRole = 'admin' | 'user'
 
 export const TASK_NAV_PAGES: { key: string; label: string; icon: string; path: string }[] = [
   { key: 'kb', label: '智能知识库', icon: 'library', path: '/智能应用/智能知识库/智能知识库' },
-  { key: 'task-records', label: '执行记录', icon: 'task', path: '/智能应用/智能任务/智能任务' },
-  { key: 'task-config', label: '任务计划', icon: 'switchbox', path: '/智能应用/智能任务/智能任务' },
+  { key: 'task-records', label: '执行记录', icon: 'task', path: '/智能应用/智能任务/智能任务-管理员' },
+  { key: 'task-config', label: '任务计划', icon: 'switchbox', path: '/智能应用/智能任务/智能任务-管理员' },
   { key: 'model', label: '模型管理', icon: 'infer', path: '' },
   { key: 'tool', label: '工具管理', icon: 'consolehex', path: '' },
   { key: 'skill', label: '技能管理', icon: 'gem', path: '' },
@@ -35,10 +36,12 @@ const SUBPAGE_OF: Record<string, TaskSubPage> = {
 export function PlatformShell({
   children,
   activePage = 'records',
+  role = 'admin',
   onPageChange,
 }: {
   children: ReactNode
   activePage?: TaskSubPage
+  role?: TaskUserRole
   onPageChange?: (page: TaskSubPage) => void
 }) {
   const [navOpen, setNavOpen] = useState(false)
@@ -47,6 +50,9 @@ export function PlatformShell({
   const goTo = (key: string) => {
     const page = SUBPAGE_OF[key]
     if (page) {
+      if (role !== 'admin' && (page === 'model' || page === 'tool' || page === 'skill' || page === 'param')) {
+        return
+      }
       setNavOpen(false)
       onPageChange?.(page)
       return
@@ -66,7 +72,14 @@ export function PlatformShell({
       return
     }
     const target = TASK_NAV_PAGES.find((page) => page.label === item.label)
-    if (target) navigate(target.path)
+    if (target) {
+      const sub = SUBPAGE_OF[target.key]
+      if (sub) {
+        goTo(target.key)
+        return
+      }
+      if (target.path) navigate(target.path)
+    }
   }
 
   const items = (keys: string[], level: 2 | 3): ShellNavRow[] => keys.map((key) => {
@@ -86,8 +99,12 @@ export function PlatformShell({
     ...items(['kb'], 2),
     { kind: 'group', label: '智能任务', icon: 'task', lvl: 2, chevron: 'down', onClick: () => goTo('task-records') },
     ...items(['task-records', 'task-config'], 3),
-    { kind: 'section', label: '系统设置' },
-    ...items(['model', 'tool', 'skill', 'param'], 2),
+    ...(role === 'admin'
+      ? ([
+          { kind: 'section', label: '系统设置' },
+          ...items(['model', 'tool', 'skill', 'param'], 2),
+        ] as ShellNavRow[])
+      : []),
   ]
 
   return (
@@ -95,15 +112,20 @@ export function PlatformShell({
       <PlatformHeader
         productName="智能应用"
         consoleLabel="管理工作台"
-        userName="张虎测试"
-        accountName="admin"
+        userName={role === 'admin' ? '张虎测试' : '李振'}
+        accountName={role === 'admin' ? 'admin' : 'lizhen'}
         onNavClick={() => setNavOpen((v) => !v)}
       />
       <div className="flex flex-1 overflow-hidden relative">
         <SideNav rows={rows} menuTitle="智能中心" />
         <div className="flex-1 flex flex-col overflow-hidden bg-[#F5F7FA] relative">{children}</div>
         {navOpen && (
-          <ProductNav columns={CALSPEED_PRODUCT_NAV} onClose={() => setNavOpen(false)} onItemClick={handleProductNavItem} />
+          <ProductNav
+            columns={CALSPEED_PRODUCT_NAV}
+            role={role}
+            onClose={() => setNavOpen(false)}
+            onItemClick={handleProductNavItem}
+          />
         )}
       </div>
     </div>

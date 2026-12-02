@@ -6,19 +6,20 @@
  * - 全局并发上限、告警恢复自动关闭等防风暴参数属于平台「系统设置 → 参数配置」，本页不承载；
  * - 新建时先选任务类型（定时任务 / 告警诊断），再按类型展开字段；编辑时类型不可改。
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { SearchBar } from '@/lib/search-bar'
 import { TablePagination } from '@/lib/table-pagination'
 import { NewTag } from './feature-tags'
 import {
+  ADMIN_SCENE_OPTIONS,
   ALERT_CATEGORY_OPTIONS,
   ALERT_SEVERITY_OPTIONS,
   COOLDOWN_OPTIONS,
   CRON_OPTIONS,
-  
   SCENE_OPTIONS,
   SCOPE_OPTIONS,
+  USER_SCENE_OPTIONS,
   nextRunLabel,
   shortSeverity,
   type AlertConfig,
@@ -27,6 +28,7 @@ import {
   type TaskConfigItem,
 } from './plans'
 import type { TaskRecord, TaskStatus } from './data'
+import type { TaskUserRole } from './_shared'
 
 const STATUS_META: Record<TaskStatus, { label: string; text: string; dot: string }> = {
   running: { label: '执行中', text: 'text-[#166EFF]', dot: 'bg-[#166EFF]' },
@@ -37,8 +39,34 @@ const STATUS_META: Record<TaskStatus, { label: string; text: string; dot: string
 
 const inputCls =
   'h-[34px] w-full rounded-[4px] border border-[#dcdfe6] bg-white px-[10px] text-[15px] text-[#1f2329] outline-none focus:border-[#166EFF]'
-const labelCls = 'mb-[6px] block text-[15px] text-[#606266]'
 const requiredCls = 'mr-[2px] text-[#FF4D4F]'
+
+/** 平台标准弹窗表单行: 左侧定宽右对齐 key + 右侧 flex-1 value 同行排布 */
+function FormRow({
+  label,
+  required,
+  alignTop = false,
+  children,
+}: {
+  label: string
+  required?: boolean
+  alignTop?: boolean
+  children: ReactNode
+}) {
+  return (
+    <div className={`mb-[14px] flex gap-[14px] ${alignTop ? 'items-start' : 'items-center'}`}>
+      <span
+        className={`w-[82px] shrink-0 whitespace-nowrap text-left text-[14px] text-[#606266] ${
+          alignTop ? 'pt-[7px]' : ''
+        }`}
+      >
+        {required && <span className={requiredCls}>*</span>}
+        {label}
+      </span>
+      <div className="min-w-0 flex-1">{children}</div>
+    </div>
+  )
+}
 
 function StatusBadge({ status }: { status: TaskStatus }) {
   const meta = STATUS_META[status]
@@ -135,16 +163,19 @@ const EMPTY_FORM: ConfigForm = {
 }
 
 export function TaskConfigPage({
+  role = 'admin',
   configs,
   onChangeConfigs,
   onRunCreated,
   onOpenRun,
 }: {
+  role?: TaskUserRole
   configs: TaskConfigItem[]
   onChangeConfigs: (next: TaskConfigItem[]) => void
   onRunCreated: (task: TaskRecord) => void
   onOpenRun: (taskId: string) => void
 }) {
+  const isAdmin = role === 'admin'
   const [keyword, setKeyword] = useState('')
   const [searchField, setSearchField] = useState('name')
   const [typeValue, setTypeValue] = useState<ConfigType>('scheduled')
@@ -163,10 +194,21 @@ export function TaskConfigPage({
     return () => clearTimeout(timer)
   }, [toast])
 
-  const searchFields = [
-    { label: '任务名称', value: 'name' },
-    { label: '任务类型', value: 'type' },
-  ]
+  /** 普通用户仅可见项目业务类定时任务计划, 平台运维定时任务与告警诊断由管理员统一维护 */
+  const scopedConfigs = useMemo(
+    () =>
+      isAdmin
+        ? configs
+        : configs.filter((item) => item.type === 'scheduled' && USER_SCENE_OPTIONS.includes(item.scene)),
+    [configs, isAdmin],
+  )
+
+  const searchFields = isAdmin
+    ? [
+        { label: '任务名称', value: 'name' },
+        { label: '任务类型', value: 'type' },
+      ]
+    : [{ label: '任务名称', value: 'name' }]
 
   const resetFilters = () => {
     setKeyword('')
@@ -182,11 +224,11 @@ export function TaskConfigPage({
   }
 
   const filtered = useMemo(() => {
-    if (searchField === 'type') return configs.filter((item) => item.type === typeValue)
+    if (isAdmin && searchField === 'type') return scopedConfigs.filter((item) => item.type === typeValue)
     const q = keyword.trim().toLowerCase()
-    if (!q) return configs
-    return configs.filter((item) => item.name.toLowerCase().includes(q))
-  }, [configs, keyword, searchField, typeValue])
+    if (!q) return scopedConfigs
+    return scopedConfigs.filter((item) => item.name.toLowerCase().includes(q))
+  }, [scopedConfigs, isAdmin, keyword, searchField, typeValue])
 
   const paged = useMemo(() => filtered.slice((page - 1) * pageSize, page * pageSize), [filtered, page, pageSize])
 
@@ -201,7 +243,10 @@ export function TaskConfigPage({
 
   const openCreate = () => {
     setEditingId(null)
-    setForm(EMPTY_FORM)
+    setForm({
+      ...EMPTY_FORM,
+      scene: isAdmin ? ADMIN_SCENE_OPTIONS[0] : USER_SCENE_OPTIONS[0],
+    })
     setModalOpen(true)
   }
 
@@ -287,7 +332,7 @@ export function TaskConfigPage({
       name,
       enabled: true,
       channels: existing?.channels ?? [],
-      creator: existing?.creator ?? 'admin',
+      creator: existing?.creator ?? (isAdmin ? '张虎' : '李振'),
       createdAt: existing?.createdAt ?? `${date} ${clock}`,
       updatedAt: `${date} ${clock}`,
     }
@@ -350,7 +395,9 @@ export function TaskConfigPage({
             <NewTag code="FR-TASK-3" compact />
           </div>
           <p className="text-[15px] text-[#6c6c6c]">
-            统一管理定时分析任务与告警自动诊断的触发配置；告警规则仍在告警中心维护，全局并发与恢复策略在「系统设置 → 参数配置」中调整。
+            {isAdmin
+              ? '统一管理定时分析任务与告警自动诊断的触发配置；告警规则仍在告警中心维护，全局并发与恢复策略在「系统设置 → 参数配置」中调整。'
+              : '管理定时分析计划；平台级告警诊断功能由平台管理员统一维护与查看。'}
           </p>
         </div>
 
@@ -540,8 +587,8 @@ export function TaskConfigPage({
 
       {modalOpen && (
         <div className="fixed inset-0 z-[80] flex items-start justify-center overflow-auto bg-black/30 p-4 py-[40px]" onClick={() => setModalOpen(false)}>
-          <div className="w-full max-w-[680px] rounded-[8px] border border-[#e6e8eb] bg-white shadow-[0_16px_48px_rgba(0,0,0,0.18)]" onClick={(event) => event.stopPropagation()}>
-            <div className="flex items-center justify-between border-b border-[#f0f0f0] px-[18px] py-[14px]">
+          <div className="w-full max-w-[720px] rounded-[8px] border border-[#e6e8eb] bg-white shadow-[0_16px_48px_rgba(0,0,0,0.18)]" onClick={(event) => event.stopPropagation()}>
+            <div className="flex items-center justify-between border-b border-[#f0f0f0] px-[24px] py-[14px]">
               <h2 className="text-[17px] font-semibold text-[#1f2329]">{editingId ? '编辑任务计划' : '新建任务计划'}</h2>
               <button
                 type="button"
@@ -554,85 +601,108 @@ export function TaskConfigPage({
               </button>
             </div>
 
-            <div className="max-h-[calc(100vh-260px)] overflow-auto px-[18px] py-[16px]">
-              <div className="mb-[16px]">
-                <span className={labelCls}>任务类型</span>
-                <div className="flex gap-[10px]">
-                  <Choice
-                    checked={form.type === 'scheduled'}
-                    onClick={() => { if (!editingId) patch({ type: 'scheduled' }) }}
-                    description="按周期主动执行分析场景，产出报告并推送"
-                  >
-                    定时任务
-                  </Choice>
-                  <Choice
-                    checked={form.type === 'alert'}
-                    onClick={() => { if (!editingId) patch({ type: 'alert' }) }}
-                    description="接收告警中心推送的告警，自动触发诊断"
-                  >
-                    告警诊断
-                  </Choice>
-                </div>
-                {editingId && <p className="mt-[6px] text-[14px] text-[#a8abb2]">任务类型创建后不可修改，如需切换请新建配置。</p>}
-              </div>
+            <div className="max-h-[calc(100vh-260px)] overflow-auto px-[24px] py-[18px]">
+              <FormRow label="任务类型" required alignTop>
+                {isAdmin ? (
+                  <>
+                    <div className="flex gap-[10px]">
+                      <Choice
+                        checked={form.type === 'scheduled'}
+                        onClick={() => { if (!editingId) patch({ type: 'scheduled' }) }}
+                        description="按周期主动执行分析场景，产出报告并推送"
+                      >
+                        定时任务
+                      </Choice>
+                      <Choice
+                        checked={form.type === 'alert'}
+                        onClick={() => { if (!editingId) patch({ type: 'alert' }) }}
+                        description="接收告警中心推送的告警，自动触发诊断"
+                      >
+                        告警诊断
+                      </Choice>
+                    </div>
+                    {editingId && <p className="mt-[6px] text-[13px] text-[#a8abb2]">任务类型创建后不可修改，如需切换请新建配置。</p>}
+                  </>
+                ) : (
+                  <div className="grid grid-cols-2 gap-[10px]">
+                    <Choice
+                      checked
+                      onClick={() => {}}
+                      description="按周期主动执行只读分析场景，产出报告并推送"
+                    >
+                      定时任务
+                    </Choice>
+                  </div>
+                )}
+              </FormRow>
 
-              <div className="mb-[14px]">
-                <label className={labelCls}><span className={requiredCls}>*</span>任务名称</label>
+              <FormRow label="任务名称" required>
                 <input
                   value={form.name}
                   onChange={(e) => patch({ name: e.target.value })}
                   placeholder={form.type === 'scheduled' ? '例如：核心集群 GPU 闲置算力周报' : '例如：生产 GPU 集群严重告警自动诊断'}
                   className={inputCls}
                 />
-              </div>
+              </FormRow>
 
               {form.type === 'scheduled' ? (
                 <>
-                  <div className="mb-[14px]">
-                    <label className={labelCls}><span className={requiredCls}>*</span>任务场景</label>
+                  <FormRow label="任务场景" required>
                     <select value={form.scene} onChange={(e) => patch({ scene: e.target.value })} className={inputCls}>
-                      {SCENE_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
+                      {isAdmin ? (
+                        <>
+                          <optgroup label="平台运维场景">
+                            {ADMIN_SCENE_OPTIONS.map((option) => (
+                              <option key={option} value={option}>{option}</option>
+                            ))}
+                          </optgroup>
+                          <optgroup label="项目业务场景">
+                            {USER_SCENE_OPTIONS.map((option) => (
+                              <option key={option} value={option}>{option}</option>
+                            ))}
+                          </optgroup>
+                        </>
+                      ) : (
+                        USER_SCENE_OPTIONS.map((option) => (
+                          <option key={option} value={option}>{option}</option>
+                        ))
+                      )}
                     </select>
-                  </div>
+                  </FormRow>
 
-                  <div className="mb-[14px]">
-                    <label className={labelCls}>分析重点（选填）</label>
+                  <FormRow label="分析重点" alignTop>
                     <textarea
                       value={form.focus}
                       onChange={(e) => patch({ focus: e.target.value })}
                       rows={2}
-                      placeholder="补充希望 AI 重点关注的指标、时间窗口或对比基线"
+                      placeholder="选填，补充希望 AI 重点关注的指标、时间窗口或对比基线"
                       className="w-full resize-none rounded-[4px] border border-[#dcdfe6] bg-white px-[10px] py-[8px] text-[15px] leading-[20px] text-[#1f2329] outline-none focus:border-[#166EFF]"
                     />
-                  </div>
+                  </FormRow>
 
-                  <div className="mb-[14px] grid grid-cols-2 gap-[12px]">
-                    <div>
-                      <label className={labelCls}><span className={requiredCls}>*</span>调度周期</label>
-                      <select value={form.cron} onChange={(e) => patch({ cron: e.target.value })} className={inputCls}>
-                        {CRON_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
-                      </select>
-                      {form.cron === '自定义 Cron' && (
-                        <input
-                          value={form.customCron}
-                          onChange={(e) => patch({ customCron: e.target.value })}
-                          placeholder="0 9 * * 1"
-                          className={`${inputCls} mt-[6px] font-mono`}
-                        />
-                      )}
+                  <FormRow label="调度周期" required alignTop={form.cron === '自定义 Cron'}>
+                    <select value={form.cron} onChange={(e) => patch({ cron: e.target.value })} className={inputCls}>
+                      {CRON_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
+                    </select>
+                    {form.cron === '自定义 Cron' && (
+                      <input
+                        value={form.customCron}
+                        onChange={(e) => patch({ customCron: e.target.value })}
+                        placeholder="0 9 * * 1"
+                        className={`${inputCls} mt-[6px] font-mono`}
+                      />
+                    )}
+                  </FormRow>
+
+                  <FormRow label="下次运行">
+                    <div className="flex h-[34px] items-center rounded-[4px] border border-[#e6e8eb] bg-[#f7f8fa] px-[10px] text-[15px] text-[#606266]">
+                      {nextRunLabel(form.cron)}
                     </div>
-                    <div>
-                      <label className={labelCls}>下次运行</label>
-                      <div className="flex h-[34px] items-center rounded-[4px] border border-[#e6e8eb] bg-[#f7f8fa] px-[10px] text-[15px] text-[#606266]">
-                        {nextRunLabel(form.cron)}
-                      </div>
-                    </div>
-                  </div>
+                  </FormRow>
                 </>
               ) : (
                 <>
-                  <div className="mb-[14px]">
-                    <label className={labelCls}><span className={requiredCls}>*</span>告警级别</label>
+                  <FormRow label="告警级别" required>
                     <div className="flex flex-wrap gap-[16px]">
                       {ALERT_SEVERITY_OPTIONS.map((option) => (
                         <label key={option} className="flex cursor-pointer items-center gap-[6px] text-[15px] text-[#1f2329]">
@@ -646,10 +716,9 @@ export function TaskConfigPage({
                         </label>
                       ))}
                     </div>
-                  </div>
+                  </FormRow>
 
-                  <div className="mb-[14px]">
-                    <label className={labelCls}><span className={requiredCls}>*</span>告警类别</label>
+                  <FormRow label="告警类别" required>
                     <div className="flex flex-wrap gap-[16px]">
                       {ALERT_CATEGORY_OPTIONS.map((option) => (
                         <label key={option} className="flex cursor-pointer items-center gap-[6px] text-[15px] text-[#1f2329]">
@@ -663,20 +732,18 @@ export function TaskConfigPage({
                         </label>
                       ))}
                     </div>
-                  </div>
+                  </FormRow>
 
-                  <div className="mb-[14px]">
-                    <label className={labelCls}>告警策略筛选（选填）</label>
+                  <FormRow label="告警策略">
                     <input
                       value={form.strategyFilter}
                       onChange={(e) => patch({ strategyFilter: e.target.value })}
-                      placeholder="输入告警策略名称精确匹配，例如 KubePodCrashLooping；留空表示不过滤"
+                      placeholder="选填，输入告警策略名称精确匹配，如 KubePodCrashLooping；留空表示不过滤"
                       className={inputCls}
                     />
-                  </div>
+                  </FormRow>
 
-                  <div className="mb-[14px]">
-                    <label className={labelCls}><span className={requiredCls}>*</span>诊断后动作</label>
+                  <FormRow label="诊断后动作" required alignTop>
                     <div className="flex gap-[10px]">
                       <Choice
                         checked={form.execMode === 'diagnose_and_propose'}
@@ -693,36 +760,39 @@ export function TaskConfigPage({
                         仅自动诊断
                       </Choice>
                     </div>
-                  </div>
+                  </FormRow>
 
-                  <div className="mb-[14px] w-[220px]">
-                    <label className={labelCls}><span className={requiredCls}>*</span>同目标冷却时间</label>
-                    <select
-                      value={form.cooldownMinutes}
-                      onChange={(e) => patch({ cooldownMinutes: Number(e.target.value) })}
-                      className={inputCls}
-                    >
-                      {COOLDOWN_OPTIONS.map((option) => <option key={option} value={option}>{option} 分钟</option>)}
-                    </select>
-                    <p className="mt-[4px] text-[14px] text-[#a8abb2]">同一监控目标在冷却期内重复告警不再创建新任务。</p>
-                  </div>
+                  <FormRow label="冷却时间" required alignTop>
+                    <div className="w-[200px]">
+                      <select
+                        value={form.cooldownMinutes}
+                        onChange={(e) => patch({ cooldownMinutes: Number(e.target.value) })}
+                        className={inputCls}
+                      >
+                        {COOLDOWN_OPTIONS.map((option) => <option key={option} value={option}>{option} 分钟</option>)}
+                      </select>
+                    </div>
+                    <p className="mt-[4px] text-[13px] text-[#a8abb2]">同一监控目标在冷却期内重复告警不再创建新任务。</p>
+                  </FormRow>
                 </>
               )}
 
               {!editingId && form.type === 'scheduled' && (
-                <label className="mt-[14px] flex cursor-pointer items-center gap-[6px] text-[15px] text-[#1f2329]">
-                  <input
-                    type="checkbox"
-                    checked={form.runNow}
-                    onChange={(e) => patch({ runNow: e.target.checked })}
-                    className="h-[14px] w-[14px] cursor-pointer accent-[#166EFF]"
-                  />
-                  创建后立即运行一次
-                </label>
+                <div className="mt-[4px] pl-[96px]">
+                  <label className="inline-flex cursor-pointer items-center gap-[6px] text-[15px] text-[#1f2329]">
+                    <input
+                      type="checkbox"
+                      checked={form.runNow}
+                      onChange={(e) => patch({ runNow: e.target.checked })}
+                      className="h-[14px] w-[14px] cursor-pointer accent-[#166EFF]"
+                    />
+                    创建后立即运行一次
+                  </label>
+                </div>
               )}
             </div>
 
-            <div className="flex justify-end gap-[8px] border-t border-[#f0f0f0] px-[18px] py-[12px]">
+            <div className="flex justify-end gap-[8px] border-t border-[#f0f0f0] px-[24px] py-[12px]">
               <button type="button" onClick={() => setModalOpen(false)} className="h-[32px] cursor-pointer rounded-[4px] border border-[#dcdfe6] px-[14px] text-[15px] text-[#606266] hover:border-[#166EFF] hover:text-[#166EFF]">取消</button>
               <button
                 type="button"

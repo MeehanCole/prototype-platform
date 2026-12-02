@@ -28,7 +28,7 @@ import aiChatAvatar from '@/assets/ai/ai-chat-avatar.png'
 export const KB_PAGES: { key: string; label: string; icon: string; path?: string }[] = [
   // 智能应用（所有登录用户）
   { key: 'kb', label: '智能知识库', icon: 'library' },
-  { key: 'task', label: '智能任务', icon: 'task', path: '/智能应用/智能任务/智能任务' },
+  { key: 'task', label: '智能任务', icon: 'task', path: '/智能应用/智能任务/智能任务-管理员' },
   // 系统设置（仅平台管理员可见）
   { key: 'model', label: '模型管理', icon: 'infer' },
   { key: 'tool', label: '工具管理', icon: 'consolehex' },

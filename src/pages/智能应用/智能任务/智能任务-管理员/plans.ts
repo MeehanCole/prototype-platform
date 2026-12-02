@@ -46,12 +46,23 @@ export interface AlertConfig extends BaseConfig {
 
 export type TaskConfigItem = ScheduledConfig | AlertConfig
 
-export const SCENE_OPTIONS = [
-  'GPU 算力与闲置分析',
-  '每日告警复盘简报',
+/** 管理员专属平台运维场景 (底层映射至技能管理 visibleTo=admin 的可定时只读技能) */
+export const ADMIN_SCENE_OPTIONS = [
+  '全平台 GPU 闲置算力与回收分析',
+  '每日平台告警复盘简报',
   '平台巡检 AI 风险研判',
-  '推理服务性能趋势分析',
+  '集群容量与配额水位周报',
 ]
+
+/** 普通用户与管理员均可用的项目业务场景 (底层映射至技能管理 visibleTo=all 的可定时只读技能) */
+export const USER_SCENE_OPTIONS = [
+  '推理服务性能与异常日报',
+  '个人算力实例闲置提醒',
+  '模型 API 调用与消耗周报',
+  '项目工作负载健康日报',
+]
+
+export const SCENE_OPTIONS = [...ADMIN_SCENE_OPTIONS, ...USER_SCENE_OPTIONS]
 
 export const SCOPE_OPTIONS = [
   '全部集群',
@@ -92,8 +103,8 @@ export const TASK_CONFIGS: TaskConfigItem[] = [
     createdAt: '2026-11-20 10:12',
     updatedAt: '2026-11-29 09:40',
     type: 'scheduled',
-    name: '核心集群 GPU 闲置算力周报',
-    scene: 'GPU 算力与闲置分析',
+    name: '全平台 GPU 闲置算力周报',
+    scene: '全平台 GPU 闲置算力与回收分析',
     scope: 'prod-gpu-cluster-01',
     focus: '重点关注 7 天利用率低于 5% 的开发机与显存碎片',
     cron: '每周一 09:00',
@@ -105,12 +116,12 @@ export const TASK_CONFIGS: TaskConfigItem[] = [
   },
   {
     id: 'CFG-20261118-02',
-    creator: '李振',
+    creator: '张虎',
     createdAt: '2026-11-18 15:03',
     updatedAt: '2026-11-30 08:21',
     type: 'scheduled',
     name: '每日值班告警复盘简报',
-    scene: '每日告警复盘简报',
+    scene: '每日平台告警复盘简报',
     scope: '全部集群',
     focus: '归纳高频告警 Top 5 与未闭环事项',
     cron: '每天 08:30',
@@ -124,28 +135,47 @@ export const TASK_CONFIGS: TaskConfigItem[] = [
     id: 'CFG-20261125-03',
     creator: '李振',
     createdAt: '2026-11-25 11:47',
-    updatedAt: '2026-11-25 11:47',
+    updatedAt: '2026-11-30 09:12',
     type: 'scheduled',
-    name: '平台巡检结果 AI 风险研判',
-    scene: '平台巡检 AI 风险研判',
-    scope: '全部集群',
-    cron: '每天 10:00',
-    nextRunAt: '2026-12-02 10:00',
+    name: '推理服务 P99 延迟与异常日报',
+    scene: '推理服务性能与异常日报',
+    scope: 'magic-pd2 / ai-serving',
+    focus: '重点跟踪 vllm-qwen-72b 晚高峰 P99 时延与 5xx 错误率',
+    cron: '每天 09:00',
+    nextRunAt: '2026-12-03 09:00',
     enabled: true,
     channels: ['企业微信'],
     notifyOnlyOnRisk: false,
+    lastRun: { taskId: 'TASK-20261130-05', time: '2026-11-30 09:00', status: 'completed' },
   },
   {
     id: 'CFG-20261115-04',
-    creator: '王倩',
+    creator: '李振',
     createdAt: '2026-11-15 17:26',
-    updatedAt: '2026-11-26 14:05',
+    updatedAt: '2026-11-29 18:05',
     type: 'scheduled',
-    name: '推理服务性能趋势周报',
-    scene: '推理服务性能趋势分析',
+    name: '下班前开发机 GPU 闲置提醒',
+    scene: '个人算力实例闲置提醒',
+    scope: 'magic-pd2 / dev-workspace',
+    focus: '排查连续 24 小时 GPU 利用率低于 5% 的容器实例',
+    cron: '每天 18:00',
+    nextRunAt: '2026-12-02 18:00',
+    enabled: true,
+    channels: ['蓝信'],
+    notifyOnlyOnRisk: true,
+    lastRun: { taskId: 'TASK-20261129-06', time: '2026-11-29 18:00', status: 'completed' },
+  },
+  {
+    id: 'CFG-20261126-08',
+    creator: '王倩',
+    createdAt: '2026-11-26 14:20',
+    updatedAt: '2026-11-26 14:20',
+    type: 'scheduled',
+    name: '项目模型 API 调用与消耗周报',
+    scene: '模型 API 调用与消耗周报',
     scope: 'magic-pd2 / ai-serving',
-    focus: '关注 P99 时延与显存碎片',
-    cron: '每周五 17:00',
+    focus: '按 API Key 统计周 Token 消耗 Top 5 与限流明细',
+    cron: '每周一 09:00',
     nextRunAt: null,
     enabled: false,
     channels: [],
