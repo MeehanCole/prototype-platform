@@ -610,8 +610,8 @@ export function TaskConfigPage({
           </div>
           <p className="text-[15px] text-[#6c6c6c]">
             {isAdmin
-              ? '统一管理定时分析任务与告警自动诊断的触发配置；告警规则仍在告警中心维护，全局并发与恢复策略在「系统设置 → 参数配置」中调整。'
-              : '管理定时分析计划；平台级告警诊断功能由平台管理员统一维护与查看。'}
+              ? '统一管理定时分析与告警自动诊断的任务计划。'
+              : '管理定时分析任务的执行计划。'}
           </p>
         </div>
 
@@ -683,7 +683,7 @@ export function TaskConfigPage({
                 <tbody className="text-[14px] text-[#606266]">
                   {paged.length === 0 ? (
                     <tr><td colSpan={8} className="h-[80px] text-center text-[#a8abb2]">暂无符合条件的任务计划</td></tr>
-                  ) : paged.map((item) => (
+                  ) : paged.map((item, rowIndex) => (
                     <tr key={item.id} className="border-t border-[#f0f0f0] hover:bg-[#fafcff]">
                       <td className="px-[12px] py-[14px] align-middle">
                         <div className="truncate text-[14px] text-[#1f2329]" title={item.name}>{item.name}</div>
@@ -700,19 +700,50 @@ export function TaskConfigPage({
                             </div>
                           </>
                         ) : (
-                          <>
+                          <div className="group relative min-w-0">
                             <div className="truncate text-[#303133]">
                               {item.severities.map(shortSeverity).join(' / ')} · {item.categories.join(' / ')}
                             </div>
-                            <div
-                              className="mt-[2px] truncate text-[13px] text-[#8c8c8c]"
-                              title={item.strategyFilter.length > 0 ? item.strategyFilter.join('、') : undefined}
-                            >
-                              {item.strategyFilter.length > 0
-                                ? `策略 ${item.strategyFilter[0]}${item.strategyFilter.length > 1 ? ` 等 ${item.strategyFilter.length} 项` : ''}`
-                                : `冷却 ${item.cooldownMinutes} 分钟`}
+                            <div className="mt-[2px] flex min-w-0 items-center gap-[4px] text-[13px] text-[#8c8c8c]">
+                              <span className="shrink-0 whitespace-nowrap">冷却 {item.cooldownMinutes}m</span>
+                              <span className="shrink-0">·</span>
+                              {item.strategyFilter.length > 0 ? (
+                                <>
+                                  <span className="min-w-0 truncate">策略 {item.strategyFilter[0]}</span>
+                                  {item.strategyFilter.length > 1 && (
+                                    <span className="shrink-0 whitespace-nowrap">等 {item.strategyFilter.length} 项</span>
+                                  )}
+                                </>
+                              ) : (
+                                <span className="shrink-0 whitespace-nowrap">全部策略</span>
+                              )}
                             </div>
-                          </>
+                            <div
+                              role="tooltip"
+                              className={`pointer-events-none absolute left-0 z-30 hidden w-[320px] rounded-[6px] bg-[#1d2129] px-[12px] py-[10px] text-[12px] leading-[18px] text-white shadow-[0_8px_24px_rgba(0,0,0,0.22)] group-hover:block ${
+                                rowIndex >= paged.length - 2 ? 'bottom-[calc(100%+6px)]' : 'top-[calc(100%+6px)]'
+                              }`}
+                            >
+                              <div className="flex gap-[8px]">
+                                <span className="w-[52px] shrink-0 text-[#a8abb2]">告警级别</span>
+                                <span className="min-w-0 flex-1 whitespace-normal">{item.severities.join(' / ')}</span>
+                              </div>
+                              <div className="mt-[4px] flex gap-[8px]">
+                                <span className="w-[52px] shrink-0 text-[#a8abb2]">告警类别</span>
+                                <span className="min-w-0 flex-1 whitespace-normal">{item.categories.join(' / ')}</span>
+                              </div>
+                              <div className="mt-[4px] flex gap-[8px]">
+                                <span className="w-[52px] shrink-0 text-[#a8abb2]">告警策略</span>
+                                <span className="min-w-0 flex-1 break-all whitespace-normal">
+                                  {item.strategyFilter.length > 0 ? item.strategyFilter.join('、') : '全部策略（不过滤）'}
+                                </span>
+                              </div>
+                              <div className="mt-[4px] flex gap-[8px]">
+                                <span className="w-[52px] shrink-0 text-[#a8abb2]">冷却时间</span>
+                                <span className="min-w-0 flex-1">{item.cooldownMinutes} 分钟</span>
+                              </div>
+                            </div>
+                          </div>
                         )}
                       </td>
                       <td className="px-[12px] align-middle">
