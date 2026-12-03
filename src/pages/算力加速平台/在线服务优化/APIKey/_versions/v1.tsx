@@ -212,6 +212,43 @@ function LimitConfig({ row }: { row: ApiKeyItem }) {
   )
 }
 
+/** 名词说明：鼠标移入或聚焦时展开，默认只显示 ? 图标。
+    浮层向下展开：表格容器是 overflow-auto 且 thead sticky，向上会超出可视区被裁切 */
+function HintDot({ text }: { text: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <span
+      className="relative inline-flex shrink-0 items-center"
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+    >
+      <button
+        type="button"
+        aria-label="查看说明"
+        aria-expanded={open}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onClick={() => setOpen(true)}
+        className="flex cursor-help items-center justify-center transition-opacity hover:opacity-70"
+      >
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="#4a5475" className="shrink-0" aria-hidden>
+          <circle cx="8" cy="8" r="7.5" fill="#4a5475" />
+          <circle cx="8" cy="4.5" r="1.1" fill="#fff" />
+          <path d="M7 7.2h1.6V12H7z" fill="#fff" />
+        </svg>
+      </button>
+      {open && (
+        <span
+          role="tooltip"
+          className="absolute left-0 top-[calc(100%+8px)] z-40 w-[276px] rounded-[4px] border border-[#e8e8e8] bg-white px-[12px] py-[7px] text-left text-[12px] font-normal leading-[18px] text-[#595959] shadow-[0_4px_16px_rgba(0,0,0,0.12)]"
+        >
+          {text}
+        </span>
+      )}
+    </span>
+  )
+}
+
 /** 白名单（表格 / 窄屏卡片共用） */
 function WhitelistBadges({ row }: { row: ApiKeyItem }) {
   if (!row.whitelistEnabled || !row.whitelist || row.whitelist.length === 0) {
@@ -797,7 +834,12 @@ export default function Page({ __showFeat = false }: { __showFeat?: boolean }) {
                         </div>
                       </th>
                       <th className="font-normal w-[11%]">限额配置</th>
-                      <th className="font-normal w-[11%] @min-[1250px]/main:w-[10%]">白名单</th>
+                      <th className="font-normal w-[11%] @min-[1250px]/main:w-[10%]">
+                        <span className="inline-flex items-center gap-[4px]">
+                          白名单
+                          <HintDot text="开启后，只有名单内的 IP 可使用该 API Key 调用服务，其他来源的请求会被拒绝。" />
+                        </span>
+                      </th>
                       <th className="font-normal w-[8%] @min-[1250px]/main:w-[7%]">创建时间</th>
                       <th className="pr-[16px] font-normal w-[12%] @min-[1250px]/main:w-[11%] whitespace-nowrap">操作</th>
                     </tr>
@@ -923,7 +965,10 @@ export default function Page({ __showFeat = false }: { __showFeat?: boolean }) {
                               <LimitConfig row={row} />
                             </section>
                             <section className="min-w-0">
-                              <h4 className="mb-1 text-[12px] text-[#8c8c8c]">白名单</h4>
+                              <h4 className="mb-1 flex items-center gap-[4px] text-[12px] text-[#8c8c8c]">
+                                白名单
+                                <HintDot text="开启后，只有名单内的 IP 可使用该 API Key 调用服务，其他来源的请求会被拒绝。" />
+                              </h4>
                               <WhitelistBadges row={row} />
                             </section>
                           </div>
@@ -1413,6 +1458,18 @@ export default function Page({ __showFeat = false }: { __showFeat?: boolean }) {
               </div>
 
               <div className="p-[24px] flex flex-col gap-[20px] text-[13px]">
+                {/* 白名单用途说明：仅说明作用与不命中的后果，不改变弹窗原有结构 */}
+                <div className="flex items-start gap-[6px] rounded-[4px] bg-[#f7f9fc] px-[12px] py-[8px] text-[12px] leading-[18px] text-[#8c8c8c]">
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" className="mt-[2px] shrink-0" aria-hidden>
+                    <circle cx="8" cy="8" r="6.6" stroke="#b0b4bd" strokeWidth="1.1" />
+                    <path d="M8 7.3v3.9" stroke="#b0b4bd" strokeWidth="1.3" strokeLinecap="round" />
+                    <circle cx="8" cy="5" r="0.8" fill="#b0b4bd" />
+                  </svg>
+                  <span>
+                    开启后，只有名单内的 IP 可使用该 API Key 调用服务，其他来源的请求会被拒绝。
+                  </span>
+                </div>
+
                 {/* 启用白名单开关 */}
                 <div className="flex items-center gap-[12px]">
                   <Switch checked={whitelistSwitch} onChange={setWhitelistSwitch} />

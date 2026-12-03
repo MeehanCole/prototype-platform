@@ -618,6 +618,42 @@ function StrategySegmented({
   )
 }
 
+/* 灰度策略的说明入口：鼠标移入或聚焦时展开，默认只显示 ? 图标 */
+function StrategyHint({ text }: { text: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <span
+      className="relative inline-flex shrink-0 items-center"
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+    >
+      <button
+        type="button"
+        aria-label="查看策略说明"
+        aria-expanded={open}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onClick={() => setOpen(true)}
+        className="flex h-[18px] w-[18px] cursor-pointer items-center justify-center rounded-full text-[#b5bac4] transition-colors hover:text-[#166EFF]"
+      >
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden>
+          <circle cx="8" cy="8" r="6.6" stroke="currentColor" strokeWidth="1.1" />
+          <path d="M8 7.3v3.9" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+          <circle cx="8" cy="5" r="0.8" fill="currentColor" />
+        </svg>
+      </button>
+      {open && (
+        <span
+          role="tooltip"
+          className="absolute left-0 top-[calc(100%+8px)] z-30 w-[288px] rounded-[6px] border border-[#e4e6eb] bg-white px-[10px] py-[8px] text-[12px] font-normal leading-[18px] text-[#5b6478] shadow-[0_6px_20px_rgba(0,0,0,0.12)]"
+        >
+          {text}
+        </span>
+      )}
+    </span>
+  )
+}
+
 /* 流量分发策略卡片（常规路由：按权重分发 / 灰度发布：金丝雀发布、蓝绿发布） */
 function RouteCard({
   category,
@@ -724,6 +760,10 @@ function RouteCard({
             ]}
           />
         )}
+        {/* 蓝绿发布：顶栏说明入口 */}
+        {activeStrategy === '蓝绿发布' && (
+          <StrategyHint text="同一时刻只有一个实例承接 100% 流量，点击下方后端推理实例名称即可切换流量" />
+        )}
       </div>
 
       <div className="h-px bg-[#eef0f4]" />
@@ -804,8 +844,7 @@ function RouteCard({
             )
           })}
 
-        {/* 3. 灰度发布 · 蓝绿发布（整行单选 + 状态徽章）
-            - 行加 role=radio + 键盘可操作，避免只有鼠标能选 */}
+        {/* 3. 灰度发布 · 蓝绿发布（整行单选 + 状态徽章），行可键盘操作 */}
         {activeStrategy === '蓝绿发布' &&
           grayInstances.map((name, idx) => {
             const isActive = idx === blueGreenActiveIdx
