@@ -31,27 +31,128 @@ function EmptyIllustration() {
   )
 }
 
-function buildCurlDoc(modelName: string) {
+const OPENAI_BASE_URL = 'http://kgateway.10.4.13.17.nip.io/uat/compatible-mode/v1'
+const ANTHROPIC_BASE_URL = 'http://kgateway.10.4.13.17.nip.io/uat/apps/anthropic'
+
+type DocCategory = 'responses' | 'chat' | 'messages'
+type DocLang = 'curl' | 'python'
+
+function OpenAiIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" className="shrink-0 text-[#1f2329]" aria-hidden>
+      <path d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z" />
+    </svg>
+  )
+}
+
+function AnthropicIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" className="shrink-0 text-[#1f2329]" aria-hidden>
+      <path d="M17.304 3.541h-3.672l6.696 16.918H24Zm-10.608 0L0 20.459h3.744l1.37-3.553h7.005l1.369 3.553h3.744L10.536 3.541Zm-.371 10.223L8.616 7.82l2.291 5.945Z" />
+    </svg>
+  )
+}
+
+function buildApiDocLines(
+  category: DocCategory,
+  lang: DocLang,
+  modelName: string,
+): string[] {
+  if (category === 'chat') {
+    if (lang === 'curl') {
+      return [
+        `curl -X POST "${OPENAI_BASE_URL}/chat/completions" \\`,
+        '  -H "Content-Type: application/json" \\',
+        '  -H "Authorization: Bearer YOUR_API_KEY" \\',
+        "  -d '{",
+        `    "model": "${modelName}",`,
+        '    "messages": [',
+        '      {"role": "system", "content": "你是一个AI智能聊天机器人"},',
+        '      {"role": "user", "content": "你好"}',
+        '    ],',
+        '    "temperature": 0.7',
+        "  }'",
+      ]
+    }
+    return [
+      'from openai import OpenAI',
+      '',
+      'client = OpenAI(',
+      '    api_key="YOUR_API_KEY",',
+      `    base_url="${OPENAI_BASE_URL}",`,
+      ')',
+      '',
+      'completion = client.chat.completions.create(',
+      `    model="${modelName}",`,
+      '    messages=[',
+      '        {"role": "system", "content": "你是一个AI智能聊天机器人"},',
+      '        {"role": "user", "content": "你好"},',
+      '    ],',
+      '    temperature=0.7,',
+      ')',
+      'print(completion.choices[0].message.content)',
+    ]
+  }
+
+  if (category === 'responses') {
+    if (lang === 'curl') {
+      return [
+        `curl -X POST "${OPENAI_BASE_URL}/responses" \\`,
+        '  -H "Content-Type: application/json" \\',
+        '  -H "Authorization: Bearer YOUR_API_KEY" \\',
+        "  -d '{",
+        `    "model": "${modelName}",`,
+        '    "input": "你好"',
+        "  }'",
+      ]
+    }
+    return [
+      'from openai import OpenAI',
+      '',
+      'client = OpenAI(',
+      '    api_key="YOUR_API_KEY",',
+      `    base_url="${OPENAI_BASE_URL}",`,
+      ')',
+      '',
+      'response = client.responses.create(',
+      `    model="${modelName}",`,
+      '    input="你好",',
+      ')',
+      'print(response.output_text)',
+    ]
+  }
+
+  // Anthropic Messages
+  if (lang === 'curl') {
+    return [
+      `curl -X POST "${ANTHROPIC_BASE_URL}/v1/messages" \\`,
+      '  -H "Content-Type: application/json" \\',
+      '  -H "Authorization: Bearer YOUR_API_KEY" \\',
+      "  -d '{",
+      `    "model": "${modelName}",`,
+      '    "max_tokens": 1024,',
+      '    "messages": [',
+      '      {"role": "user", "content": "你好"}',
+      '    ]',
+      "  }'",
+    ]
+  }
   return [
-    'curl -X POST "http://kgateway.10.4.13.17.nip.io/uat/compatible-mode/v1/chat/completions" -k \\',
-    '-H "Content-Type: application/json" \\',
-    '-H "Authorization: Bearer $API_KEY" \\',
-    "-d '{",
-    `        "model": "${modelName}",`,
-    '        "messages": [',
-    '            {',
-    '                "role": "system",',
-    '                "content": "你是一个AI智能聊天机器人"',
-    '            },',
-    '            {',
-    '            "role": "user",',
-    '            "content": "你好"',
-    '            }',
-    '        ],',
-    '        "temperature": 0.7,',
-    '        "top_p": 0.7,',
-    '        "max_tokens": 50',
-    "    }'",
+    'from anthropic import Anthropic',
+    '',
+    'client = Anthropic(',
+    '    api_key="YOUR_API_KEY",',
+    `    base_url="${ANTHROPIC_BASE_URL}",`,
+    ')',
+    '',
+    'message = client.messages.create(',
+    `    model="${modelName}",`,
+    '    max_tokens=1024,',
+    '    messages=[',
+    '        {"role": "user", "content": "你好"},',
+    '    ],',
+    ')',
+    'print(message.content[0].text)',
   ]
 }
 
@@ -180,13 +281,24 @@ export default function Page({ __showFeat = true }: { __showFeat?: boolean }) {
   const d: ServiceDetail = DETAILS[name] || DEFAULT_DETAIL
   const initTab = (params.get('tab') || 'config') as 'config' | 'usage' | 'api'
   const [tab, setTab] = useState<'config' | 'usage' | 'api'>(initTab)
-  const [docLang, setDocLang] = useState('curl')
-  const [docEnv, setDocEnv] = useState('Linux/MacOS')
+  const [docCategory, setDocCategory] = useState<DocCategory>('responses')
+  const [docLang, setDocLang] = useState<DocLang>('curl')
+  const [codeCopied, setCodeCopied] = useState(false)
   const [instances] = useState(d.instances)
   const routeOn = d.routeOn ?? true
   const routeMode = d.routeMode || '按权重分发'
   const isGrayscale = routeOn && (routeMode === '金丝雀发布' || routeMode === '蓝绿发布')
-  const curlLines = buildCurlDoc(d.model)
+  const docLines = buildApiDocLines(docCategory, docLang, d.model)
+
+  const handleCopyDocCode = () => {
+    try {
+      navigator.clipboard?.writeText(docLines.join('\n'))
+    } catch {
+      /* ignore */
+    }
+    setCodeCopied(true)
+    window.setTimeout(() => setCodeCopied(false), 1500)
+  }
 
   const row = 'flex items-start'
   const label = 'w-[180px] shrink-0 text-[15px] text-[#333] pt-[2px] flex items-center'
@@ -580,65 +692,125 @@ export default function Page({ __showFeat = true }: { __showFeat?: boolean }) {
 
               {/* API 文档 */}
               {tab === 'api' && (
-                <div className="rounded-b-[4px] border border-t-0 border-[#e8e8e8] px-[36px] py-[30px]">
-                  <div className="text-[16px] text-[#333]">1. 申请模型服务访问权限</div>
-                  <p className="mt-[18px] text-[15px] text-[#333]">
-                    请在 <a className="text-[#166EFF] cursor-pointer">API Key管理页面</a>
-                    ，创建 API Key，并点击服务绑定，绑定成功后，继续以下操作
+                <div className="rounded-b-[4px] border border-t-0 border-[#e8e8e8] px-[36px] py-[28px]">
+                  {/* 未发布状态提示（已发布服务不显示） */}
+                  {!d.published && (
+                    <div className="mb-[22px] flex items-center gap-[8px] rounded-[6px] border border-[#ffe7ba] bg-[#fffbe6] px-[14px] py-[9px] text-[13px] text-[#ad6800]">
+                      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" className="shrink-0" aria-hidden>
+                        <circle cx="8" cy="8" r="6.6" stroke="#faad14" strokeWidth="1.2" />
+                        <path d="M8 4.8v3.8" stroke="#faad14" strokeWidth="1.4" strokeLinecap="round" />
+                        <circle cx="8" cy="11.1" r="0.85" fill="#faad14" />
+                      </svg>
+                      <span>当前在线服务尚未发布，发布后即可通过以下接口与密钥正常发起调用。</span>
+                    </div>
+                  )}
+
+                  {/* 步骤 1：获取 API Key */}
+                  <div className="text-[16px] font-medium text-[#1f2329]">1. 获取 API Key</div>
+                  <p className="mt-[10px] text-[14px] leading-[22px] text-[#4e5969]">
+                    前往{' '}
+                    <a
+                      onClick={() => navigate('/算力加速平台/在线服务优化/apikey')}
+                      className="cursor-pointer font-medium text-[#166EFF] hover:underline"
+                    >
+                      API Key 管理页面
+                    </a>{' '}
+                    创建密钥并完成当前在线服务的「服务绑定」，调用时将下方代码中的{' '}
+                    <code className="rounded bg-[#f2f3f5] px-[6px] py-[1px] font-mono text-[12.5px] text-[#1f2329]">
+                      YOUR_API_KEY
+                    </code>{' '}
+                    替换为实际密钥。
                   </p>
 
-                  <div className="mt-[30px] text-[16px] text-[#333]">2. 选择 API Key</div>
-                  <p className="mt-[18px] text-[15px] text-[#333]">
-                    请按照以下方式设置 API Key作为环境变量，其中"YOUR_API_KEY"需要替换为您在平台创建的 API Key
-                  </p>
-                  <div className="mt-[16px] flex items-center">
-                    {['Linux/MacOS', 'CMD', 'PowerShell'].map((t, i) => (
-                      <button
-                        key={t}
-                        onClick={() => setDocEnv(t)}
-                        className={`h-[37px] px-[18px] text-[15px] cursor-pointer border border-[#e5e5e5] ${
-                          i > 0 ? '-ml-px' : ''
-                        } ${
-                          docEnv === t
-                            ? 'relative z-[1] bg-[#166EFF] border-[#166EFF] text-white rounded-[4px]'
-                            : 'bg-white text-[#333]'
-                        }`}
-                      >
-                        {t}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="mt-[20px] h-[56px] rounded-[4px] bg-[#F6F6F6] flex items-center px-[24px]">
-                    <span className="text-[14px] text-[#333]">export API_KEY="YOUR_API_KEY"</span>
+                  {/* 步骤 2：调用示例（双协议 + curl/python 一键复制） */}
+                  <div className="mt-[28px] flex items-center gap-[10px]">
+                    <span className="text-[16px] font-medium text-[#1f2329]">2. 调用示例</span>
+                    <NewTag code="F-06" />
                   </div>
 
-                  <div className="mt-[30px] flex items-center gap-[10px]">
-                    <span className="text-[16px] text-[#333]">3.选择示例代码</span>
-                    <a className="text-[15px] text-[#166EFF] cursor-pointer">编辑</a>
+                  {/* 三分类接口切换栏：Responses / Chat Completions / Messages */}
+                  <div
+                    role="tablist"
+                    aria-label="接口类型"
+                    className="mt-[14px] inline-flex flex-wrap items-center gap-[4px] rounded-[8px] bg-[#f2f3f7] p-[3px]"
+                  >
+                    {(
+                      [
+                        { key: 'responses', label: 'Responses', icon: <OpenAiIcon /> },
+                        { key: 'chat', label: 'Chat Completions', icon: <OpenAiIcon /> },
+                        { key: 'messages', label: 'Messages', icon: <AnthropicIcon /> },
+                      ] as const
+                    ).map((item) => {
+                      const active = docCategory === item.key
+                      return (
+                        <button
+                          key={item.key}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setDocCategory(item.key)}
+                          className={`flex h-[32px] cursor-pointer items-center gap-[7px] rounded-[6px] px-[14px] text-[13.5px] transition-all ${
+                            active
+                              ? 'bg-white font-medium text-[#1f2329] shadow-[0_1px_3px_rgba(0,0,0,0.08)]'
+                              : 'text-[#5b6478] hover:text-[#1f2329]'
+                          }`}
+                        >
+                          {item.icon}
+                          <span>{item.label}</span>
+                        </button>
+                      )
+                    })}
                   </div>
-                  <div className="mt-[16px] flex items-center">
-                    {['curl', 'python'].map((t, i) => (
-                      <button
-                        key={t}
-                        onClick={() => setDocLang(t)}
-                        className={`h-[37px] px-[20px] text-[15px] cursor-pointer border border-[#e5e5e5] ${
-                          i > 0 ? '-ml-px' : ''
-                        } ${
-                          docLang === t
-                            ? 'relative z-[1] bg-[#166EFF] border-[#166EFF] text-white rounded-[4px]'
-                            : 'bg-white text-[#333]'
-                        }`}
-                      >
-                        {t}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="mt-[16px] rounded-[4px] bg-[#F6F6F6] px-[24px] py-[18px]">
-                    {curlLines.map((line, i) => (
-                      <div key={i} className="h-[25px] text-[14px] leading-[25px] text-[#333] whitespace-pre">
-                        {line}
+
+                  {/* 代码卡片：顶栏左切 curl/python，右纯图标一键复制 */}
+                  <div className="mt-[14px] overflow-hidden rounded-[8px] border border-[#e5e6eb] bg-[#f8f9fb]">
+                    <div className="flex h-[40px] items-center justify-between border-b border-[#ebedf0] bg-[#f2f4f7] px-[14px]">
+                      <div role="tablist" aria-label="代码语言" className="inline-flex items-center gap-[4px]">
+                        {(['curl', 'python'] as const).map((t) => (
+                          <button
+                            key={t}
+                            type="button"
+                            role="tab"
+                            aria-selected={docLang === t}
+                            onClick={() => setDocLang(t)}
+                            className={`h-[28px] cursor-pointer rounded-[5px] px-[12px] font-mono text-[13px] transition-all ${
+                              docLang === t
+                                ? 'bg-white font-medium text-[#166EFF] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                                : 'text-[#5b6478] hover:text-[#1f2329]'
+                            }`}
+                          >
+                            {t}
+                          </button>
+                        ))}
                       </div>
-                    ))}
+
+                      <button
+                        type="button"
+                        onClick={handleCopyDocCode}
+                        title={codeCopied ? '已复制' : '复制代码'}
+                        aria-label="复制示例代码"
+                        className={`flex h-[28px] w-[28px] cursor-pointer items-center justify-center rounded-[5px] transition-colors ${
+                          codeCopied
+                            ? 'text-[#67C23A]'
+                            : 'text-[#606266] hover:bg-white hover:text-[#166EFF]'
+                        }`}
+                      >
+                        {codeCopied ? (
+                          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="#67C23A" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                            <path d="M3 8.5 6.5 12 13 4.5" />
+                          </svg>
+                        ) : (
+                          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                            <rect x="5.5" y="5.5" width="8" height="8" rx="1.4" />
+                            <path d="M3.5 10.5V3.5a1 1 0 0 1 1-1h7" />
+                          </svg>
+                        )}
+                      </button>
+                    </div>
+
+                    <pre className="overflow-x-auto px-[20px] py-[16px] font-mono text-[13px] leading-[22px] text-[#1f2329]">
+                      {docLines.join('\n')}
+                    </pre>
                   </div>
                 </div>
               )}

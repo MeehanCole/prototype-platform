@@ -1,7 +1,11 @@
 import { useState, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { DocPanel, DocProvider, FEATURES } from '../feature-tags'
+import { DocPanel, DocProvider, FEATURES, NewTag } from '../feature-tags'
 import { PlatformHeader, SideNav } from '../../在线服务/_shared'
+
+/** 平台统一网关兼容协议 Base URL（所有已发布在线服务共用） */
+const OPENAI_BASE_URL = 'http://kgateway.10.4.13.17.nip.io/uat/compatible-mode/v1'
+const ANTHROPIC_BASE_URL = 'http://kgateway.10.4.13.17.nip.io/uat/apps/anthropic'
 
 interface ServiceBinding {
   name: string
@@ -246,6 +250,75 @@ function HintDot({ text }: { text: string }) {
         </span>
       )}
     </span>
+  )
+}
+
+/** OpenAI 官方图标（Simple Icons 标准路径） */
+function OpenAiLogo() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" className="shrink-0 text-[#1f2329]" role="img" aria-label="OpenAI">
+      <title>OpenAI 兼容接口（支持 Chat Completions / Responses）</title>
+      <path d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z" />
+    </svg>
+  )
+}
+
+/** Anthropic 官方图标（Simple Icons 标准路径） */
+function AnthropicLogo() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" className="shrink-0 text-[#1f2329]" role="img" aria-label="Anthropic">
+      <title>Anthropic 兼容接口（支持 Messages / Claude Code）</title>
+      <path d="M17.304 3.541h-3.672l6.696 16.918H24Zm-10.608 0L0 20.459h3.744l1.37-3.553h7.005l1.369 3.553h3.744L10.536 3.541Zm-.371 10.223L8.616 7.82l2.291 5.945Z" />
+    </svg>
+  )
+}
+
+/** 只读 Base URL 复制框（对齐百炼：真实协议图标 + 单行地址 + 右侧纯图标复制） */
+function BaseUrlCopyBox({
+  protocol,
+  url,
+}: {
+  protocol: 'openai' | 'anthropic'
+  url: string
+}) {
+  const [copied, setCopied] = useState(false)
+  const handleCopy = () => {
+    try {
+      navigator.clipboard?.writeText(url)
+    } catch {
+      /* ignore */
+    }
+    setCopied(true)
+    window.setTimeout(() => setCopied(false), 1500)
+  }
+  const label = protocol === 'openai' ? '复制 OpenAI 兼容 Base URL' : '复制 Anthropic 兼容 Base URL'
+  return (
+    <div className="group flex h-[36px] min-w-0 items-center gap-[10px] rounded-[6px] border border-[#e5e6eb] bg-[#fafbfc] px-[12px] transition-colors hover:border-[#c9cdd4] hover:bg-white">
+      {protocol === 'openai' ? <OpenAiLogo /> : <AnthropicLogo />}
+      <span className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-[#4e5969] select-all" title={url}>
+        {url}
+      </span>
+      <button
+        type="button"
+        onClick={handleCopy}
+        title={copied ? '已复制' : label}
+        aria-label={label}
+        className={`shrink-0 -mr-1 flex h-[24px] w-[24px] cursor-pointer items-center justify-center rounded-[4px] transition-colors ${
+          copied ? 'text-[#67C23A]' : 'text-[#86909c] hover:bg-[#eef4ff] hover:text-[#166EFF]'
+        }`}
+      >
+        {copied ? (
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#67C23A" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M3 8.5 6.5 12 13 4.5" />
+          </svg>
+        ) : (
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <rect x="5.5" y="5.5" width="8" height="8" rx="1.4" />
+            <path d="M3.5 10.5V3.5a1 1 0 0 1 1-1h7" />
+          </svg>
+        )}
+      </button>
+    </div>
   )
 }
 
@@ -783,17 +856,29 @@ export default function Page({ __showFeat = false }: { __showFeat?: boolean }) {
               </div>
             </div>
 
-            {/* 表格 / 窄屏卡片容器：按主内容区宽度切换，避免右侧内容被裁切 */}
+            {/* 全局调用地址 Base URL（对齐百炼：左侧 OpenAI 兼容、右侧 Anthropic 兼容双栏并列，纯图标复制） */}
+            <div className="shrink-0 mb-[14px]">
+              <div className="mb-[6px] flex items-center gap-[6px]">
+                <span className="text-[12.5px] text-[#606266]">调用地址 Base URL</span>
+                <HintDot text="左侧为 OpenAI 兼容地址（同时适用于 Chat Completions 与 Responses 接口），右侧为 Anthropic 兼容地址。" />
+                <NewTag code="F-05" />
+              </div>
+              <div className="grid grid-cols-1 gap-[12px] lg:grid-cols-2">
+                <BaseUrlCopyBox protocol="openai" url={OPENAI_BASE_URL} />
+                <BaseUrlCopyBox protocol="anthropic" url={ANTHROPIC_BASE_URL} />
+              </div>
+            </div>
+
+            {/* 密钥列表表格（始终使用表格展示，窄视口横向滚动） */}
             <div className="flex-1 min-h-0 flex flex-col">
-              {/* 宽屏：表格 */}
-              <div className="hidden @min-[1050px]/main:block flex-1 min-h-0 overflow-auto">
-                <table className="w-full table-fixed border-collapse text-left text-[13px]">
+              <div className="flex-1 min-h-0 overflow-auto">
+                <table className="w-full min-w-[1060px] table-fixed border-collapse text-left text-[13px]">
                   <thead className="sticky top-0 z-10 bg-[#F4F6F9]">
                     <tr className="h-[38px] bg-[#F4F6F9] text-[#4a5475] font-medium border-b border-[#ececec] select-none">
-                      <th className="pl-[16px] font-normal w-[15%] @min-[1250px]/main:w-[13%]">名称</th>
-                      <th className="font-normal w-[19%] @min-[1250px]/main:w-[17%]">API Key</th>
-                      <th className="hidden @min-[1250px]/main:table-cell font-normal w-[9%]">描述</th>
-                      <th className="font-normal w-[12%] @min-[1250px]/main:w-[11%]">
+                      <th className="pl-[16px] font-normal w-[13%]">名称</th>
+                      <th className="font-normal w-[17%]">API Key</th>
+                      <th className="font-normal w-[9%]">描述</th>
+                      <th className="font-normal w-[11%]">
                         <div className="inline-flex items-center gap-1.5 group relative cursor-help">
                           <span>官方服务</span>
                           <svg width="13" height="13" viewBox="0 0 16 16" fill="#4a5475" className="shrink-0" aria-hidden>
@@ -813,7 +898,7 @@ export default function Page({ __showFeat = false }: { __showFeat?: boolean }) {
                           </div>
                         </div>
                       </th>
-                      <th className="font-normal w-[12%] @min-[1250px]/main:w-[11%]">
+                      <th className="font-normal w-[11%]">
                         <div className="inline-flex items-center gap-1.5 group relative cursor-help">
                           <span>私有服务</span>
                           <svg width="13" height="13" viewBox="0 0 16 16" fill="#4a5475" className="shrink-0" aria-hidden>
@@ -834,14 +919,14 @@ export default function Page({ __showFeat = false }: { __showFeat?: boolean }) {
                         </div>
                       </th>
                       <th className="font-normal w-[11%]">限额配置</th>
-                      <th className="font-normal w-[11%] @min-[1250px]/main:w-[10%]">
+                      <th className="font-normal w-[10%]">
                         <span className="inline-flex items-center gap-[4px]">
                           白名单
                           <HintDot text="开启后，只有名单内的 IP 可使用该 API Key 调用服务，其他来源的请求会被拒绝。" />
                         </span>
                       </th>
-                      <th className="font-normal w-[8%] @min-[1250px]/main:w-[7%]">创建时间</th>
-                      <th className="pr-[16px] font-normal w-[12%] @min-[1250px]/main:w-[11%] whitespace-nowrap">操作</th>
+                      <th className="font-normal w-[7%]">创建时间</th>
+                      <th className="pr-[16px] font-normal w-[11%] whitespace-nowrap">操作</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#f2f2f2]">
@@ -878,7 +963,7 @@ export default function Page({ __showFeat = false }: { __showFeat?: boolean }) {
                                 onToggleVisibility={() => toggleVisibility(row.id)}
                               />
                             </td>
-                            <td className="hidden @min-[1250px]/main:table-cell pr-2 text-[12px] text-[#595959]">
+                            <td className="pr-2 text-[12px] text-[#595959]">
                               <div className="truncate" title={row.description || ''}>{row.description || '–'}</div>
                             </td>
                             <td className="pr-2 align-middle">
@@ -909,85 +994,6 @@ export default function Page({ __showFeat = false }: { __showFeat?: boolean }) {
                     )}
                   </tbody>
                 </table>
-              </div>
-
-              {/* 窄屏：卡片列表（主内容区 < 1050px 时启用，保证全部字段和操作可见） */}
-              <div className="@min-[1050px]/main:hidden flex-1 min-h-0 overflow-y-auto">
-                {filteredList.length === 0 ? (
-                  <div className="flex h-[180px] items-center justify-center text-[13px] text-[#999]">暂无匹配数据</div>
-                ) : (
-                  <div className="flex flex-col gap-3 pb-3">
-                    {filteredList.map((row) => {
-                      const isVisible = !!visibleMap[row.id]
-                      const isCopied = copiedId === row.id
-                      return (
-                        <article key={row.id} className="rounded-[6px] border border-[#e6ebf2] bg-white p-3 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className={`truncate text-[14px] font-medium ${row.enabled === false ? 'text-[#8c8c8c]' : 'text-[#1f2329]'}`}>
-                                  {row.name}
-                                </span>
-                                {row.enabled === false && (
-                                  <span className="inline-block shrink-0 rounded-[3px] border border-[#e0e0e0] bg-[#f5f5f5] px-[6px] text-[11px] leading-[18px] text-[#8c8c8c]">
-                                    已禁用
-                                  </span>
-                                )}
-                              </div>
-                              {row.description && (
-                                <p className="mt-1 line-clamp-2 text-[12px] leading-[18px] text-[#8c8c8c]">{row.description}</p>
-                              )}
-                            </div>
-                            <span className="shrink-0 text-[12px] text-[#909399]">{row.createdAt}</span>
-                          </div>
-
-                          <div className="mt-3 flex min-w-0 items-center rounded-[4px] bg-[#f7f9fc] px-2 py-1.5">
-                            <KeyCell
-                              row={row}
-                              visible={isVisible}
-                              copied={isCopied}
-                              onCopy={() => handleCopy(row)}
-                              onToggleVisibility={() => toggleVisibility(row.id)}
-                            />
-                          </div>
-
-                          <div className="mt-3 grid grid-cols-1 gap-x-4 gap-y-3 @min-[700px]/main:grid-cols-2">
-                            <section className="min-w-0">
-                              <h4 className="mb-1 text-[12px] text-[#8c8c8c]">官方服务</h4>
-                              <ServiceLines services={row.officialServices} onNavigate={navigate} />
-                            </section>
-                            <section className="min-w-0">
-                              <h4 className="mb-1 text-[12px] text-[#8c8c8c]">私有服务</h4>
-                              <ServiceLines services={row.privateServices} onNavigate={navigate} />
-                            </section>
-                            <section className="min-w-0">
-                              <h4 className="mb-1 text-[12px] text-[#8c8c8c]">限额配置</h4>
-                              <LimitConfig row={row} />
-                            </section>
-                            <section className="min-w-0">
-                              <h4 className="mb-1 flex items-center gap-[4px] text-[12px] text-[#8c8c8c]">
-                                白名单
-                                <HintDot text="开启后，只有名单内的 IP 可使用该 API Key 调用服务，其他来源的请求会被拒绝。" />
-                              </h4>
-                              <WhitelistBadges row={row} />
-                            </section>
-                          </div>
-
-                          <div className="mt-3 flex justify-end border-t border-[#f0f2f5] pt-2.5">
-                            <RowActions
-                              row={row}
-                              open={openMenuId === row.id}
-                              onToggleMenu={() => setOpenMenuId(openMenuId === row.id ? null : row.id)}
-                              onCloseMenu={() => setOpenMenuId(null)}
-                              handlers={makeActionHandlers(row)}
-                              menuPlacement="up"
-                            />
-                          </div>
-                        </article>
-                      )
-                    })}
-                  </div>
-                )}
               </div>
 
               {/* 底部分页栏 */}

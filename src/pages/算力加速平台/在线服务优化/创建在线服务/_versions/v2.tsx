@@ -915,22 +915,126 @@ function RouteCard({
   )
 }
 
-const CURL_LINES = [
-  'curl -X POST "{{.AccessURL}}/v1/chat/completions" -k \\',
-  '-H "Content-Type: application/json" \\',
-  '-H "Authorization: Bearer $API_KEY" \\',
-  '-d \'{',
-  '        "model": "{{.ModelName}}",',
-  '        "messages": [',
-  '            {',
-  '                "role": "system",',
-  '                "content": "你是一个AI智能聊天机器人"',
-  '            },',
-  '            {',
-  '            "role": "user",',
-  '            "content": "你好"',
-  '            }',
-]
+const OPENAI_BASE_URL = 'http://kgateway.10.4.13.17.nip.io/uat/compatible-mode/v1'
+const ANTHROPIC_BASE_URL = 'http://kgateway.10.4.13.17.nip.io/uat/apps/anthropic'
+
+type DocCategory = 'responses' | 'chat' | 'messages'
+type DocLang = 'curl' | 'python'
+
+function OpenAiIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" className="shrink-0 text-[#1f2329]" aria-hidden>
+      <path d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z" />
+    </svg>
+  )
+}
+
+function AnthropicIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" className="shrink-0 text-[#1f2329]" aria-hidden>
+      <path d="M17.304 3.541h-3.672l6.696 16.918H24Zm-10.608 0L0 20.459h3.744l1.37-3.553h7.005l1.369 3.553h3.744L10.536 3.541Zm-.371 10.223L8.616 7.82l2.291 5.945Z" />
+    </svg>
+  )
+}
+
+function buildSampleDocLines(category: DocCategory, lang: DocLang, rawModelName: string): string[] {
+  const modelName = rawModelName.trim() || '{{.ModelName}}'
+  if (category === 'chat') {
+    if (lang === 'curl') {
+      return [
+        `curl -X POST "${OPENAI_BASE_URL}/chat/completions" \\`,
+        '  -H "Content-Type: application/json" \\',
+        '  -H "Authorization: Bearer YOUR_API_KEY" \\',
+        "  -d '{",
+        `    "model": "${modelName}",`,
+        '    "messages": [',
+        '      {"role": "system", "content": "你是一个AI智能聊天机器人"},',
+        '      {"role": "user", "content": "你好"}',
+        '    ],',
+        '    "temperature": 0.7',
+        "  }'",
+      ]
+    }
+    return [
+      'from openai import OpenAI',
+      '',
+      'client = OpenAI(',
+      '    api_key="YOUR_API_KEY",',
+      `    base_url="${OPENAI_BASE_URL}",`,
+      ')',
+      '',
+      'completion = client.chat.completions.create(',
+      `    model="${modelName}",`,
+      '    messages=[',
+      '        {"role": "system", "content": "你是一个AI智能聊天机器人"},',
+      '        {"role": "user", "content": "你好"},',
+      '    ],',
+      '    temperature=0.7,',
+      ')',
+      'print(completion.choices[0].message.content)',
+    ]
+  }
+
+  if (category === 'responses') {
+    if (lang === 'curl') {
+      return [
+        `curl -X POST "${OPENAI_BASE_URL}/responses" \\`,
+        '  -H "Content-Type: application/json" \\',
+        '  -H "Authorization: Bearer YOUR_API_KEY" \\',
+        "  -d '{",
+        `    "model": "${modelName}",`,
+        '    "input": "你好"',
+        "  }'",
+      ]
+    }
+    return [
+      'from openai import OpenAI',
+      '',
+      'client = OpenAI(',
+      '    api_key="YOUR_API_KEY",',
+      `    base_url="${OPENAI_BASE_URL}",`,
+      ')',
+      '',
+      'response = client.responses.create(',
+      `    model="${modelName}",`,
+      '    input="你好",',
+      ')',
+      'print(response.output_text)',
+    ]
+  }
+
+  if (lang === 'curl') {
+    return [
+      `curl -X POST "${ANTHROPIC_BASE_URL}/v1/messages" \\`,
+      '  -H "Content-Type: application/json" \\',
+      '  -H "Authorization: Bearer YOUR_API_KEY" \\',
+      "  -d '{",
+      `    "model": "${modelName}",`,
+      '    "max_tokens": 1024,',
+      '    "messages": [',
+      '      {"role": "user", "content": "你好"}',
+      '    ]',
+      "  }'",
+    ]
+  }
+  return [
+    'from anthropic import Anthropic',
+    '',
+    'client = Anthropic(',
+    '    api_key="YOUR_API_KEY",',
+    `    base_url="${ANTHROPIC_BASE_URL}",`,
+    ')',
+    '',
+    'message = client.messages.create(',
+    `    model="${modelName}",`,
+    '    max_tokens=1024,',
+    '    messages=[',
+    '        {"role": "user", "content": "你好"},',
+    '    ],',
+    ')',
+    'print(message.content[0].text)',
+  ]
+}
 
 export default function Page({ __showFeat = true }: { __showFeat?: boolean }) {
   const [docCode, setDocCode] = useState<string | null>(null)
@@ -938,8 +1042,10 @@ export default function Page({ __showFeat = true }: { __showFeat?: boolean }) {
   const editName = params.get('name')
   const isEdit = !!editName
   const src: ServiceDetail | undefined = isEdit ? DETAILS[editName] : undefined
-  const [env, setEnv] = useState('Linux/MacOS')
-  const [lang, setLang] = useState('curl')
+  const [docCategory, setDocCategory] = useState<DocCategory>('responses')
+  const [lang, setLang] = useState<DocLang>('curl')
+  const [customDocs, setCustomDocs] = useState<Record<string, string>>({})
+  const [codeCopied, setCodeCopied] = useState(false)
   const navigate = useNavigate()
   const [publishType, setPublishType] = useState<'private' | 'public'>(
     src ? (src.publishType === '公开发布' ? 'public' : 'private') : 'private',
@@ -1230,76 +1336,174 @@ export default function Page({ __showFeat = true }: { __showFeat?: boolean }) {
               </div>
 
               {/* 模型调用示例代码 */}
-              <div className="mt-[30px] flex items-start">
-                <div className="h-[37px] flex items-center shrink-0">
+              <div className="mt-[30px] flex items-start pr-[56px]">
+                <div className="h-[38px] flex items-center shrink-0">
                   <FieldLabel text="模型调用示例代码" />
                 </div>
-                <div className="ml-[53px] flex-1">
-                  <div className="flex items-center">
-                    {['Linux/MacOS', 'CMD', 'PowerShell'].map((t, i) => (
-                      <button
-                        key={t}
-                        onClick={() => setEnv(t)}
-                        className={`h-[37px] px-[18px] text-[15px] cursor-pointer border border-[#e5e5e5] ${
-                          i > 0 ? '-ml-px' : ''
-                        } ${
-                          env === t
-                            ? 'relative z-[1] bg-[#166EFF] border-[#166EFF] text-white rounded-[4px]'
-                            : 'bg-white text-[#333]'
-                        }`}
-                      >
-                        {t}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="mt-[19px] flex items-center">
-                    {['curl', 'python'].map((t, i) => (
-                      <button
-                        key={t}
-                        onClick={() => setLang(t)}
-                        className={`h-[37px] px-[20px] text-[15px] cursor-pointer border border-[#e5e5e5] ${
-                          i > 0 ? '-ml-px' : ''
-                        } ${
-                          lang === t
-                            ? 'relative z-[1] bg-[#166EFF] border-[#166EFF] text-white rounded-[4px]'
-                            : 'bg-white text-[#333]'
-                        }`}
-                      >
-                        {t}
-                      </button>
-                    ))}
+                <div className="ml-[53px] min-w-0 flex-1 max-w-[760px]">
+                  <div className="flex flex-wrap items-center gap-[8px]">
+                    <div
+                      role="tablist"
+                      aria-label="接口类型"
+                      className="inline-flex flex-wrap items-center gap-[4px] rounded-[8px] bg-[#f2f3f7] p-[3px]"
+                    >
+                      {(
+                        [
+                          { key: 'responses', label: 'Responses', icon: <OpenAiIcon /> },
+                          { key: 'chat', label: 'Chat Completions', icon: <OpenAiIcon /> },
+                          { key: 'messages', label: 'Messages', icon: <AnthropicIcon /> },
+                        ] as const
+                      ).map((item) => {
+                        const active = docCategory === item.key
+                        return (
+                          <button
+                            key={item.key}
+                            type="button"
+                            role="tab"
+                            aria-selected={active}
+                            onClick={() => setDocCategory(item.key)}
+                            className={`flex h-[32px] cursor-pointer items-center gap-[7px] rounded-[6px] px-[14px] text-[13.5px] transition-all ${
+                              active
+                                ? 'bg-white font-medium text-[#1f2329] shadow-[0_1px_3px_rgba(0,0,0,0.08)]'
+                                : 'text-[#5b6478] hover:text-[#1f2329]'
+                            }`}
+                          >
+                            {item.icon}
+                            <span>{item.label}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                    <NewTag compact code="F-07" />
                   </div>
 
-                  {/* code block */}
-                  <div className="mt-[16px] w-[2523px] max-w-full h-[384px] border border-[#d9d9d9] overflow-hidden flex">
-                    <div className="w-[64px] shrink-0 bg-[#f7f7f7] pt-[6px] text-right">
-                      {CURL_LINES.map((_, i) => (
-                        <div key={i} className={`h-[25px] text-[13px] leading-[25px] ${i === 0 ? 'bg-[#e9f2ff]' : ''} text-[#999] pr-[24px]`}>
-                          {i + 1}
-                        </div>
-                      ))}
-                    </div>
-                    <div className="flex-1 pt-[6px] overflow-x-auto">
-                      {CURL_LINES.map((line, i) => (
-                        <div
-                          key={i}
-                          className={`h-[25px] text-[14px] leading-[25px] pl-3 whitespace-pre ${i === 0 ? 'bg-[#e9f2ff]' : ''} text-[#333]`}
-                        >
-                          {line}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+                  {(() => {
+                    const slotKey = `${docCategory}:${lang}`
+                    const defaultCode = buildSampleDocLines(docCategory, lang, modelName).join('\n')
+                    const currentCode = customDocs[slotKey] ?? defaultCode
+                    const isModified = customDocs[slotKey] !== undefined && customDocs[slotKey] !== defaultCode
+                    const lineCount = currentCode.split('\n').length
+                    return (
+                      <>
+                        <div className="mt-[14px] overflow-hidden rounded-[8px] border border-[#d9dde5] bg-white transition-all focus-within:border-[#166EFF] focus-within:shadow-[0_0_0_2px_rgba(22,110,255,0.1)]">
+                          <div className="flex h-[40px] items-center justify-between border-b border-[#ebedf0] bg-[#f2f4f7] px-[14px]">
+                            <div role="tablist" aria-label="代码语言" className="inline-flex items-center gap-[4px]">
+                              {(['curl', 'python'] as const).map((t) => (
+                                <button
+                                  key={t}
+                                  type="button"
+                                  role="tab"
+                                  aria-selected={lang === t}
+                                  onClick={() => setLang(t)}
+                                  className={`h-[28px] cursor-pointer rounded-[5px] px-[12px] font-mono text-[13px] transition-all ${
+                                    lang === t
+                                      ? 'bg-white font-medium text-[#166EFF] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                                      : 'text-[#5b6478] hover:text-[#1f2329]'
+                                  }`}
+                                >
+                                  {t}
+                                </button>
+                              ))}
+                            </div>
 
-                  <p className="mt-[10px] flex items-center text-[13px] text-[#8c8c8c]">
-                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" className="mr-1.5" aria-hidden>
-                      <circle cx="8" cy="8" r="6.5" fill="#999" />
-                      <text x="8" y="11.5" textAnchor="middle" fontSize="9" fill="#fff" fontStyle="italic" fontWeight="bold">
-                        i
-                      </text>
-                    </svg>
-                    {'{{ xx }}表示平台内置变量，请勿修改或删除'}
-                  </p>
+                            <div className="flex items-center gap-[8px]">
+                              {isModified && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setCustomDocs((prev) => {
+                                      const next = { ...prev }
+                                      delete next[slotKey]
+                                      return next
+                                    })
+                                  }
+                                  className="h-[26px] cursor-pointer rounded-[4px] px-[8px] text-[12px] text-[#5b6478] transition-colors hover:bg-white hover:text-[#166EFF]"
+                                >
+                                  恢复默认
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  try {
+                                    navigator.clipboard?.writeText(currentCode)
+                                  } catch {
+                                    /* ignore */
+                                  }
+                                  setCodeCopied(true)
+                                  window.setTimeout(() => setCodeCopied(false), 1500)
+                                }}
+                                title={codeCopied ? '已复制' : '复制代码'}
+                                aria-label="复制示例代码"
+                                className={`flex h-[28px] w-[28px] cursor-pointer items-center justify-center rounded-[5px] transition-colors ${
+                                  codeCopied
+                                    ? 'text-[#67C23A]'
+                                    : 'text-[#606266] hover:bg-white hover:text-[#166EFF]'
+                                }`}
+                              >
+                                {codeCopied ? (
+                                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="#67C23A" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                                    <path d="M3 8.5 6.5 12 13 4.5" />
+                                  </svg>
+                                ) : (
+                                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                                    <rect x="5.5" y="5.5" width="8" height="8" rx="1.4" />
+                                    <path d="M3.5 10.5V3.5a1 1 0 0 1 1-1h7" />
+                                  </svg>
+                                )}
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="flex">
+                            <div
+                              aria-hidden
+                              className="w-[46px] shrink-0 select-none border-r border-[#ebedf0] bg-[#f7f8fa] py-[14px] pr-[10px] text-right font-mono text-[12px] leading-[22px] text-[#9aa0a6]"
+                            >
+                              {Array.from({ length: lineCount }, (_, i) => (
+                                <div key={i}>{i + 1}</div>
+                              ))}
+                            </div>
+                            <textarea
+                              value={currentCode}
+                              onChange={(e) =>
+                                setCustomDocs((prev) => ({
+                                  ...prev,
+                                  [slotKey]: e.target.value,
+                                }))
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === 'Tab') {
+                                  e.preventDefault()
+                                  const el = e.currentTarget
+                                  const start = el.selectionStart
+                                  const end = el.selectionEnd
+                                  const nextVal = currentCode.slice(0, start) + '  ' + currentCode.slice(end)
+                                  setCustomDocs((prev) => ({ ...prev, [slotKey]: nextVal }))
+                                  requestAnimationFrame(() => {
+                                    el.selectionStart = el.selectionEnd = start + 2
+                                  })
+                                }
+                              }}
+                              rows={Math.max(10, lineCount)}
+                              spellCheck={false}
+                              aria-label={`${docCategory} ${lang} 示例代码编辑框`}
+                              className="min-w-0 flex-1 resize-y overflow-x-auto bg-white px-[16px] py-[14px] font-mono text-[13px] leading-[22px] text-[#1f2329] whitespace-pre outline-none"
+                            />
+                          </div>
+                        </div>
+
+                        <p className="mt-[8px] flex items-center gap-[6px] text-[12.5px] text-[#8c8c8c]">
+                          <svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none" className="shrink-0 text-[#9aa0a6]" aria-hidden>
+                            <circle cx="8" cy="8" r="6.6" stroke="currentColor" strokeWidth="1.2" />
+                            <path d="M8 7.3v3.9" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+                            <circle cx="8" cy="5" r="0.85" fill="currentColor" />
+                          </svg>
+                          <span>可直接编辑各分类下的 curl / python 示例代码；{'{{.ModelName}}'} 等内置变量将在详情页自动替换。</span>
+                        </p>
+                      </>
+                    )
+                  })()}
                 </div>
               </div>
 

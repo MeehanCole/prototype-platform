@@ -54,6 +54,17 @@ export const FEATURES: Record<string, FeatureDoc> = {
       '蓝绿发布在「权重配置」中采用与创建页相同的状态徽章「当前生效 (100%) / 待命 (0%)」只读展示',
     ],
     prdRef: 'FR-5',
-    doc: pick(prdRaw, '**FR-5 路由策略灰度发布（金丝雀 / 蓝绿）**'),
+    doc: pick(prdRaw, '**FR-5 路由策略灰度发布'),
+  },
+  'F-06': {
+    type: '变更',
+    title: '【API 文档】精简为两步结构，支持 Responses / Chat Completions / Messages 三分类示例',
+    changes: [
+      '移除冗余的「设置环境变量（Linux/MacOS、CMD、PowerShell）」步骤与歧义的「编辑」按钮，收敛为「1. 获取 API Key」+「2. 调用示例」两步即拷即用结构，「API Key 管理页面」支持点击直达',
+      '调用示例采用平铺三分类切换：OpenAI Responses、OpenAI Chat Completions、Anthropic Messages（品牌图标区分所属协议体系，对齐网关 Base URL 规则）',
+      '代码卡片顶栏提供 curl / python 真实代码切换与右上角纯图标一键复制，自动填入当前服务的调用模型名；未发布服务顶部展示状态提醒',
+    ],
+    prdRef: 'FR-6',
+    doc: pick(prdRaw, '**FR-6 【API 文档】双协议调用示例重构**'),
   },
 }

@@ -75,4 +75,14 @@ export const FEATURES: Record<string, FeatureDoc> = {
     prdRef: 'FR-6',
     doc: pick(prdRaw, '**FR-6 路由策略升级支持灰度发布与模型Fallback联动**'),
   },
+  'F-07': {
+    type: '变更',
+    title: '「模型调用示例代码」升级为三分类可编辑代码框（curl / python 独立可改）',
+    changes: [
+      '移除冗余的 Linux/MacOS、CMD、PowerShell 环境切换，统一采用与详情页【API 文档】一致的 Responses / Chat Completions / Messages 平铺三分类切换',
+      '代码框为带行号的可编辑编辑器：每个分类下的 curl 与 python 示例代码均可独立编辑并保留自定义内容，修改后支持一键「恢复默认」与复制；未手动修改前 model 字段随「调用模型名」实时联动',
+    ],
+    prdRef: 'FR-7',
+    doc: pick(prdRaw, '**FR-7 模型调用示例代码对齐三分类可编辑新设计**'),
+  },
 }

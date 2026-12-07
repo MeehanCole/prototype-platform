@@ -5,7 +5,8 @@
  * 这里登记为「变更」类型，使其在 Host 层「本次变更」速览面板中可被看到，
  * 并支持从面板「查看完整说明」跳到本页 DocPanel。
  */
-import { DocPanel, DocProvider, NewTag, type FeatureDoc } from '@/lib/feature-tags/core'
+import prdRaw from './prd.md?raw'
+import { pick, DocPanel, DocProvider, NewTag, type FeatureDoc } from '@/lib/feature-tags/core'
 
 export { DocPanel, DocProvider, NewTag }
 
@@ -44,5 +45,26 @@ export const FEATURES: Record<string, FeatureDoc> = {
       '表格列顺序固定为：名称 → API Key → 描述 → 官方服务 → 私有服务 → 限额配置 → 白名单 → 创建时间 → 操作',
       '操作列由平铺改为「编辑」+「服务绑定」直接展示、其余（设置限流 / 设置白名单 / 启用·禁用 / 删除）收进「···」气泡菜单，整体留白更紧凑',
     ],
+  },
+  'F-05': {
+    type: '新增',
+    title: '列表上方常驻「调用地址 Base URL」（OpenAI / Anthropic 双协议）',
+    changes: [
+      '工具栏与密钥表格之间并列展示两条全局网关「调用地址 Base URL」，配 OpenAI / Anthropic 官方图标与右侧纯图标一键复制',
+      'OpenAI 体系（必须带 /v1）：官方默认 Base URL 是 https://api.openai.com/v1，SDK / Agent（OpenAI SDK、Cursor、Codex、Dify 等）只会往后拼 /chat/completions 或 /responses（不会拼 /v1），所以展示 http://kgateway.10.4.13.17.nip.io/uat/compatible-mode/v1 ✅',
+      'Anthropic 体系（不能带 /v1）：官方默认 Base URL 是 https://api.anthropic.com（本身不带 /v1），Anthropic SDK 和 Claude Code（ANTHROPIC_BASE_URL）会自动往后拼 /v1/messages（自带 /v1），所以展示 http://kgateway.10.4.13.17.nip.io/uat/apps/anthropic ✅（若带 /v1 会拼成 .../apps/anthropic/v1/v1/messages 导致 404）',
+    ],
+    rules: [
+      {
+        rule: 'OpenAI 网关路由映射（/uat/compatible-mode/v1/*）',
+        message: '转发至后端 /v1/*，同一 Base URL 同时兼容 /chat/completions 与 /responses 接口',
+      },
+      {
+        rule: 'Anthropic 网关路由映射（/uat/apps/anthropic/*）',
+        message: '转发至后端 /*（客户端请求自带 /v1/messages），展示地址禁止携带 /v1',
+      },
+    ],
+    prdRef: 'FR-10',
+    doc: pick(prdRaw, '**FR-10 顶部全局调用地址 Base URL 栏**'),
   },
 }
