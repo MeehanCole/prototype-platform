@@ -48,9 +48,10 @@ export const FEATURES: Record<string, FeatureDoc> = {
   },
   'F-05': {
     type: '新增',
-    title: '列表上方常驻「调用地址 Base URL」（OpenAI / Anthropic 双协议）',
+    title: '补充页面描述并常驻「OpenAI / Anthropic」双协议 Base URL',
     changes: [
-      '工具栏与密钥表格之间并列展示两条全局网关「调用地址 Base URL」，配 OpenAI / Anthropic 官方图标与右侧纯图标一键复制',
+      '「API Key 管理」标题下方新增页面描述，统一说明密钥管理及双协议 Base URL 的适用范围（与「在线服务」「模型体验」页头风格一致）',
+      '工具栏与密钥表格之间直接并列展示 OpenAI 与 Anthropic 两个 Base URL 框（去掉独立小标题行，界面更紧凑），配官方品牌图标与右侧纯图标一键复制',
       'OpenAI 体系（必须带 /v1）：官方默认 Base URL 是 https://api.openai.com/v1，SDK / Agent（OpenAI SDK、Cursor、Codex、Dify 等）只会往后拼 /chat/completions 或 /responses（不会拼 /v1），所以展示 http://kgateway.10.4.13.17.nip.io/uat/compatible-mode/v1 ✅',
       'Anthropic 体系（不能带 /v1）：官方默认 Base URL 是 https://api.anthropic.com（本身不带 /v1），Anthropic SDK 和 Claude Code（ANTHROPIC_BASE_URL）会自动往后拼 /v1/messages（自带 /v1），所以展示 http://kgateway.10.4.13.17.nip.io/uat/apps/anthropic ✅（若带 /v1 会拼成 .../apps/anthropic/v1/v1/messages 导致 404）',
     ],
@@ -65,6 +66,6 @@ export const FEATURES: Record<string, FeatureDoc> = {
       },
     ],
     prdRef: 'FR-10',
-    doc: pick(prdRaw, '**FR-10 顶部全局调用地址 Base URL 栏**'),
+    doc: pick(prdRaw, '**FR-10 顶部页面描述与全局 Base URL 栏**'),
   },
 }

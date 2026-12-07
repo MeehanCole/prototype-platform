@@ -1,0 +1,19 @@
+{
+  "title": "推理实例",
+  "module": "推理实例",
+  "source": "screenshot",
+  "designSystem": "ant-design",
+  "status": "draft",
+  "updatedAt": "2026-12-07",
+  "description": "算力加速平台-推理实例 · 推理实例列表页（内部/外部推理服务 Tab、卡片式推理实例、启动停止编辑删除与分页），完整还原弹性扩缩容场景下的推理服务能力：常规 / Serverless / 指标模式三种弹性模式，创建·编辑·详情全链路。",
+  "tags": [
+    "算力加速平台",
+    "推理实例",
+    "推理服务",
+    "弹性扩缩容",
+    "Ray",
+    "模型部署"
+  ],
+  "product": "算力加速平台",
+  "requirement": "推理实例"
+}

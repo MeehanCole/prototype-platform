@@ -31,9 +31,16 @@ export const CALSPEED_SHELL: PlatformShellPreset = {
       label: '推理服务',
       icon: 'infer',
       lvl: 2,
-      chevron: activeKey === '在线服务' ? 'up' : 'down',
+      chevron: activeKey === '在线服务' || activeKey === '推理实例' ? 'up' : 'down',
     },
-    { kind: 'sub', label: '推理实例', icon: 'layers', lvl: 3 },
+    {
+      kind: 'sub',
+      label: '推理实例',
+      icon: 'layers',
+      lvl: 3,
+      active: activeKey === '推理实例',
+      path: '/算力加速平台/推理实例/推理实例',
+    },
     {
       kind: 'sub',
       label: '在线服务',

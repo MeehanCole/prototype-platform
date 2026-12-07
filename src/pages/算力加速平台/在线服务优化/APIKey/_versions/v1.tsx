@@ -795,9 +795,15 @@ export default function Page({ __showFeat = false }: { __showFeat?: boolean }) {
 
           {/* 主工作区 */}
           <main className="@container/main flex-1 min-w-0 flex flex-col px-4 xl:px-6 pt-4 xl:pt-5 pb-3 xl:pb-4 overflow-hidden bg-white">
-            {/* 页面主标题 */}
-            <div className="shrink-0 flex items-center justify-between pb-[16px]">
-              <h1 className="text-[18px] font-bold text-[#1f2329] leading-[26px]">API Key 管理</h1>
+            {/* 页面主标题与描述 */}
+            <div className="shrink-0 pb-[14px]">
+              <div className="flex items-center gap-[8px]">
+                <h1 className="text-[18px] font-bold text-[#1f2329] leading-[26px]">API Key 管理</h1>
+                <NewTag code="F-05" />
+              </div>
+              <p className="mt-[4px] text-[13px] leading-[20px] text-[#6c6c6c]">
+                管理服务调用凭证与访问权限，提供 OpenAI 及 Anthropic 兼容协议的全局接入地址。
+              </p>
             </div>
 
             {/* 工具栏：新建按钮 + 搜索与刷新 */}
@@ -856,17 +862,10 @@ export default function Page({ __showFeat = false }: { __showFeat?: boolean }) {
               </div>
             </div>
 
-            {/* 全局调用地址 Base URL（对齐百炼：左侧 OpenAI 兼容、右侧 Anthropic 兼容双栏并列，纯图标复制） */}
-            <div className="shrink-0 mb-[14px]">
-              <div className="mb-[6px] flex items-center gap-[6px]">
-                <span className="text-[12.5px] text-[#606266]">调用地址 Base URL</span>
-                <HintDot text="左侧为 OpenAI 兼容地址（同时适用于 Chat Completions 与 Responses 接口），右侧为 Anthropic 兼容地址。" />
-                <NewTag code="F-05" />
-              </div>
-              <div className="grid grid-cols-1 gap-[12px] lg:grid-cols-2">
-                <BaseUrlCopyBox protocol="openai" url={OPENAI_BASE_URL} />
-                <BaseUrlCopyBox protocol="anthropic" url={ANTHROPIC_BASE_URL} />
-              </div>
+            {/* 全局 Base URL 双栏并列（OpenAI 兼容 / Anthropic 兼容，说明已合入页面描述） */}
+            <div className="shrink-0 mb-[14px] grid grid-cols-1 gap-[12px] lg:grid-cols-2">
+              <BaseUrlCopyBox protocol="openai" url={OPENAI_BASE_URL} />
+              <BaseUrlCopyBox protocol="anthropic" url={ANTHROPIC_BASE_URL} />
             </div>
 
             {/* 密钥列表表格（始终使用表格展示，窄视口横向滚动） */}
@@ -1030,19 +1029,6 @@ export default function Page({ __showFeat = false }: { __showFeat?: boolean }) {
             </div>
           </main>
         </div>
-
-        {/* 悬浮 AI 助手按钮 */}
-        <button
-          className="absolute bottom-[72px] right-0 h-[44px] w-[26px] rounded-l-full bg-white shadow-[0_2px_10px_rgba(0,0,0,0.12)] border border-[#e6e9f0] border-r-0 flex items-center justify-end pr-[3px] cursor-pointer"
-          aria-label="AI 助手"
-        >
-          <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden>
-            <circle cx="9" cy="9" r="7" fill="#eaf1ff" />
-            <circle cx="9" cy="9" r="7" fill="none" stroke="#166EFF" strokeWidth="1" />
-            <circle cx="7.2" cy="7.2" r="1.4" fill="#166EFF" />
-            <circle cx="11.4" cy="10.6" r="2.2" fill="#166EFF" />
-          </svg>
-        </button>
 
         {/* ============================================================== */}
         {/* ---------- 交互弹窗：1:1 还原用户上传的 4 个真实弹窗 ---------- */}

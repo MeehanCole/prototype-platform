@@ -87,8 +87,9 @@
 - 右上角支持名称搜索与一键刷新；
 - 底部分页栏显示总条数、每页条数选择器、上一页/页码/下一页切换及页码跳转。
 
-**FR-10 顶部全局调用地址 Base URL 栏**（Must）：
-- 工具栏下方、列表上方并列展示两条全局网关「调用地址 Base URL」，均采用官方品牌图标 + 单行地址 + 右侧纯复制图标按钮：
+**FR-10 顶部页面描述与全局 Base URL 栏**（Must）：
+- `API Key 管理` 标题下方增加页面描述，统一说明密钥管理职责及全局调用地址（Base URL）的协议归属（左侧 OpenAI 兼容、右侧 Anthropic 兼容）；
+- 工具栏下方、列表上方直接并列展示两条全局网关 Base URL，去掉独立冗余的「调用地址」小标题行，均采用官方品牌图标 + 单行地址 + 右侧纯复制图标按钮：
 - **OpenAI 体系（必须带 `/v1`）**：
   - 官方默认 Base URL 是 `https://api.openai.com/v1`
   - SDK / Agent（OpenAI SDK、Cursor、Codex、Dify 等）只会往后拼 `/chat/completions` 或 `/responses`（不会拼 `/v1`）
