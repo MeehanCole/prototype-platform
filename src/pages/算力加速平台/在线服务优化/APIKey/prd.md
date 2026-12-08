@@ -93,12 +93,12 @@
 - **OpenAI 体系（必须带 `/v1`）**：
   - 官方默认 Base URL 是 `https://api.openai.com/v1`
   - SDK / Agent（OpenAI SDK、Cursor、Codex、Dify 等）只会往后拼 `/chat/completions` 或 `/responses`（不会拼 `/v1`）
-  - 所以展示：`http://kgateway.10.4.13.17.nip.io/uat/compatible-mode/v1` ✅
+  - 所以展示：`http://kgateway.10.4.13.17.nip.io/uat/openai/v1` ✅
 - **Anthropic 体系（不能带 `/v1`）**：
   - 官方默认 Base URL 是 `https://api.anthropic.com`（本身不带 `/v1`）
   - Anthropic SDK 和 Claude Code（`ANTHROPIC_BASE_URL`）会自动往后拼 `/v1/messages`（自带 `/v1`）
-  - 所以展示：`http://kgateway.10.4.13.17.nip.io/uat/apps/anthropic` ✅
-  - *(如果这里带了 `/v1`，Claude Code 实际请求就会变成 `.../apps/anthropic/v1/v1/messages`，反而会 404 — 这也是百炼截图里右边不带 `/v1` 的原因。)*
+  - 所以展示：`http://kgateway.10.4.13.17.nip.io/uat/anthropic` ✅
+  - *(如果这里带了 `/v1`，Claude Code 实际请求就会变成 `.../anthropic/v1/v1/messages`，反而会 404 — 这也是百炼截图里右边不带 `/v1` 的原因。)*
 - **网关路由转发约定**：
-  - `/uat/compatible-mode/v1/*` → 转发到后端 `/v1/*`（同时覆盖 `chat/completions`、`responses`、`models`）
-  - `/uat/apps/anthropic/*` → 转发到后端 `/*`（客户端请求自身已携带 `/v1/messages`）
+  - `/uat/openai/v1/*` → 转发到后端 `/v1/*`（同时覆盖 `chat/completions`、`responses`、`models`）
+  - `/uat/anthropic/*` → 转发到后端 `/*`（客户端请求自身已携带 `/v1/messages`）

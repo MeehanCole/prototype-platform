@@ -110,8 +110,30 @@ function Toggle({ on, onClick }: { on: boolean; onClick?: () => void }) {
   )
 }
 
-/* 后端推理实例下拉数据（含关联模型名，用于关联模型过滤 + 首个实例自动填充调用模型名） */
-const INSTANCE_OPTIONS: Record<'internal' | 'external', { label: string; running: boolean; model: string; plazaModel?: string }[]> = {
+type EndpointProtocol = 'openai' | 'anthropic'
+
+const PROTOCOL_LABEL: Record<EndpointProtocol, string> = {
+  openai: 'OpenAI',
+  anthropic: 'Anthropic',
+}
+
+/** 判断两个外部推理实例的访问地址协议集合是否完全一致 */
+function hasSameProtocols(a?: EndpointProtocol[], b?: EndpointProtocol[]) {
+  const listA = a ?? []
+  const listB = b ?? []
+  return listA.length === listB.length && listA.every((p) => listB.includes(p))
+}
+
+function formatProtocols(protocols?: EndpointProtocol[]) {
+  if (!protocols || protocols.length === 0) return '-'
+  return protocols.map((p) => PROTOCOL_LABEL[p]).join(' + ')
+}
+
+/* 后端推理实例下拉数据（含关联模型名 + 外部实例访问地址协议，用于协议一致性多选校验） */
+const INSTANCE_OPTIONS: Record<
+  'internal' | 'external',
+  { label: string; running: boolean; model: string; plazaModel?: string; protocols?: EndpointProtocol[] }[]
+> = {
   internal: [
     { label: 'test', running: false, model: 'Qwen3-32B' },
     { label: 'moe模型hang验证', running: true, model: 'Qwen3.5-35B-A3B', plazaModel: 'Qwen3.5-35B-A3B' },
@@ -122,16 +144,16 @@ const INSTANCE_OPTIONS: Record<'internal' | 'external', { label: string; running
     { label: 'kt服务-绿组', running: true, model: 'QwQ-32B' },
   ],
   external: [
-    { label: '阿里不完整路径', running: true, model: 'qwen-max' },
-    { label: '测试服务异常', running: true, model: 'qwen-plus' },
-    { label: '阿里百炼服务', running: true, model: 'qwen-plus' },
-    { label: '外部服务', running: true, model: 'deepseek-v3' },
-    { label: 'demo-18080', running: true, model: 'Qwen2.5-72B-Instruct' },
-    { label: 'demo-18080-model接口', running: true, model: 'Qwen2.5-72B-Instruct' },
-    { label: 'demo-18081', running: true, model: 'Qwen2.5-72B-Instruct' },
-    { label: 'demo-18082', running: true, model: 'Qwen2.5-72B-Instruct' },
-    { label: '百炼基线服务', running: true, model: 'qwen-plus' },
-    { label: '百炼灰度服务', running: true, model: 'qwen-plus' },
+    { label: '阿里不完整路径', running: true, model: 'qwen-max', protocols: ['anthropic'] },
+    { label: '测试服务异常', running: true, model: 'qwen-plus', protocols: ['anthropic'] },
+    { label: '阿里百炼服务', running: true, model: 'qwen-plus', protocols: ['openai'] },
+    { label: '外部服务', running: true, model: 'deepseek-v3', protocols: ['openai', 'anthropic'] },
+    { label: 'demo-18080', running: true, model: 'Qwen2.5-72B-Instruct', protocols: ['openai'] },
+    { label: 'demo-18080-model接口', running: true, model: 'Qwen2.5-72B-Instruct', protocols: ['openai', 'anthropic'] },
+    { label: 'demo-18081', running: true, model: 'Qwen2.5-72B-Instruct', protocols: ['openai'] },
+    { label: 'demo-18082', running: true, model: 'Qwen2.5-72B-Instruct', protocols: ['openai'] },
+    { label: '百炼基线服务', running: true, model: 'qwen-plus', protocols: ['openai'] },
+    { label: '百炼灰度服务', running: true, model: 'qwen-plus', protocols: ['openai'] },
   ],
 }
 
@@ -153,8 +175,18 @@ function InstanceSelect({
   const all = INSTANCE_OPTIONS[backend]
   // 关联模型过滤：只展示与关联模型相同的推理实例（model 字段一致）
   const options = modelFilter ? all.filter((o) => o.model === modelFilter) : all
+  // 外部推理实例多选校验基准：以第一个已选实例的访问地址协议（OpenAI / Anthropic）为基准
+  const baseOpt = backend === 'external' && values.length > 0 ? all.find((o) => o.label === values[0]) : undefined
   const toggle = (label: string) => {
-    onChange(values.includes(label) ? values.filter((v) => v !== label) : [...values, label])
+    if (values.includes(label)) {
+      onChange(values.filter((v) => v !== label))
+      return
+    }
+    if (backend === 'external' && baseOpt) {
+      const target = all.find((o) => o.label === label)
+      if (!target || !hasSameProtocols(baseOpt.protocols, target.protocols)) return
+    }
+    onChange([...values, label])
   }
   return (
     <span ref={rootRef} className="relative ml-[53px] w-[600px] inline-block align-top">
@@ -204,7 +236,16 @@ function InstanceSelect({
       {open && (
         <span className="absolute left-0 top-full mt-[7px] z-30 w-full rounded-[4px] border border-[#e4e6eb] bg-white shadow-[0_4px_16px_rgba(0,0,0,0.08)]">
           <span className="absolute -top-[5px] left-1/2 -ml-[5px] h-[10px] w-[10px] rotate-45 border-l border-t border-[#e4e6eb] bg-white" />
-          <span className="block py-[6px]">
+          {backend === 'external' && baseOpt && (
+            <span className="flex items-center justify-between gap-2 border-b border-[#edf0f5] bg-[#f5f7fa] px-[26px] py-[8px] text-[12px] text-[#666]">
+              <span>
+                已按首个实例「<span className="font-medium text-[#333]">{baseOpt.label}</span>」锁定访问地址协议：
+                <span className="ml-1 font-medium text-[#166EFF]">{formatProtocols(baseOpt.protocols)}</span>
+              </span>
+              <span className="shrink-0 text-[#999]">协议不一致不可多选</span>
+            </span>
+          )}
+          <span className="block max-h-[320px] overflow-y-auto py-[6px]">
             {options.length === 0 ? (
               <span className="flex h-[80px] items-center justify-center px-[26px] text-center text-[14px] text-[#999]">
                 当前关联模型（{modelFilter}）暂无可匹配的推理实例，请先在推理实例管理中部署相同模型的实例
@@ -212,19 +253,53 @@ function InstanceSelect({
             ) : (
               options.map((opt) => {
                 const selected = values.includes(opt.label)
-                const disabledOpt = !opt.running
+                const protocolMismatch =
+                  backend === 'external' &&
+                  Boolean(baseOpt) &&
+                  !selected &&
+                  !hasSameProtocols(baseOpt?.protocols, opt.protocols)
+                const disabledOpt = !opt.running || protocolMismatch
                 return (
                   <span
                     key={opt.label}
+                    title={
+                      protocolMismatch
+                        ? `协议不一致（当前实例为 ${formatProtocols(opt.protocols)}，需与首个已选实例 ${formatProtocols(baseOpt?.protocols)} 一致）`
+                        : undefined
+                    }
                     onClick={() => !disabledOpt && toggle(opt.label)}
                     className={`flex h-[41px] items-center justify-between px-[26px] ${disabledOpt ? 'cursor-not-allowed' : 'cursor-pointer'} ${selected ? 'bg-[#f5f7fa]' : disabledOpt ? 'bg-[#fafafa]' : 'hover:bg-[#f5f7fa]'}`}
                   >
-                    <span className="flex items-center gap-2">
-                      <span className={`text-[15px] ${disabledOpt ? 'text-[#bbb]' : selected ? 'text-[#166EFF]' : 'text-[#333]'}`}>{opt.label}</span>
-                      <span className="rounded bg-[#f0f2f5] px-1.5 py-0.5 text-[12px] text-[#666]">模型: {opt.model}</span>
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className={`truncate text-[15px] ${disabledOpt ? 'text-[#bbb]' : selected ? 'text-[#166EFF]' : 'text-[#333]'}`}>
+                        {opt.label}
+                      </span>
+                      <span className={`shrink-0 rounded px-1.5 py-0.5 text-[12px] ${disabledOpt ? 'bg-[#f2f3f5] text-[#bbb]' : 'bg-[#f0f2f5] text-[#666]'}`}>
+                        模型: {opt.model}
+                      </span>
+                      {backend === 'external' && opt.protocols && (
+                        <span className="flex shrink-0 items-center gap-1">
+                          {opt.protocols.map((p) => (
+                            <span
+                              key={p}
+                              className={`rounded border px-1.5 py-0.5 text-[11px] leading-none ${
+                                disabledOpt
+                                  ? 'border-[#e8e8e8] bg-[#f5f5f5] text-[#bbb]'
+                                  : 'border-[#dcdfe6] bg-[#f5f6f8] text-[#606266]'
+                              }`}
+                            >
+                              {PROTOCOL_LABEL[p]}
+                            </span>
+                          ))}
+                        </span>
+                      )}
                     </span>
-                    <span className={`text-[14px] ${disabledOpt ? 'text-[#bbb]' : opt.running ? 'text-[#67C23A]' : 'text-[#999]'}`}>
-                      {disabledOpt ? '已关机（不可选）' : '运行中'}
+                    <span className={`shrink-0 text-[13px] ${disabledOpt ? 'text-[#bbb]' : opt.running ? 'text-[#67C23A]' : 'text-[#999]'}`}>
+                      {!opt.running
+                        ? '已关机（不可选）'
+                        : protocolMismatch
+                          ? '协议不一致（不可选）'
+                          : '运行中'}
                     </span>
                   </span>
                 )
@@ -915,8 +990,8 @@ function RouteCard({
   )
 }
 
-const OPENAI_BASE_URL = 'http://kgateway.10.4.13.17.nip.io/uat/compatible-mode/v1'
-const ANTHROPIC_BASE_URL = 'http://kgateway.10.4.13.17.nip.io/uat/apps/anthropic'
+const OPENAI_BASE_URL = '{{.AccessURL}}/openai/v1'
+const ANTHROPIC_BASE_URL = '{{.AccessURL}}/anthropic'
 
 type DocCategory = 'responses' | 'chat' | 'messages'
 type DocLang = 'curl' | 'python'
@@ -1042,7 +1117,7 @@ export default function Page({ __showFeat = true }: { __showFeat?: boolean }) {
   const editName = params.get('name')
   const isEdit = !!editName
   const src: ServiceDetail | undefined = isEdit ? DETAILS[editName] : undefined
-  const [docCategory, setDocCategory] = useState<DocCategory>('responses')
+  const [docCategory, setDocCategory] = useState<DocCategory>('chat')
   const [lang, setLang] = useState<DocLang>('curl')
   const [customDocs, setCustomDocs] = useState<Record<string, string>>({})
   const [codeCopied, setCodeCopied] = useState(false)
@@ -1349,8 +1424,8 @@ export default function Page({ __showFeat = true }: { __showFeat?: boolean }) {
                     >
                       {(
                         [
-                          { key: 'responses', label: 'Responses', icon: <OpenAiIcon /> },
                           { key: 'chat', label: 'Chat Completions', icon: <OpenAiIcon /> },
+                          { key: 'responses', label: 'Responses', icon: <OpenAiIcon /> },
                           { key: 'messages', label: 'Messages', icon: <AnthropicIcon /> },
                         ] as const
                       ).map((item) => {

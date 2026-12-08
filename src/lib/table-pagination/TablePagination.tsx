@@ -49,6 +49,8 @@ export interface TablePaginationProps {
   renderPageSize?: (size: number) => ReactNode
   /** 是否展示每页条数选择器，默认展示 */
   showPageSize?: boolean
+  /** 每页条数选择器宽度（px），默认 94；文案较长时（如「10 条/页」）可调大避免折行 */
+  pageSizeWidth?: number
   /** 右侧插槽：放批量操作提示、刷新时间等 */
   extra?: ReactNode
   /** 外层附加类名（控制外边距、对齐等） */
@@ -84,6 +86,7 @@ export function TablePagination({
   renderTotal,
   renderPageSize,
   showPageSize = true,
+  pageSizeWidth = 94,
   extra,
   className = '',
 }: TablePaginationProps) {
@@ -103,7 +106,8 @@ export function TablePagination({
               value={pageSize}
               onChange={(e) => onChange({ page: 1, pageSize: Number(e.target.value) })}
               aria-label="每页条数"
-              className={`${H} w-[94px] appearance-none rounded-[2px] border border-[#dcdfe6] bg-white pl-3 pr-7 text-[13px] leading-none text-[#616266] outline-none transition-colors ${ACCENT_BORDER}`}
+              className={`${H} appearance-none whitespace-nowrap rounded-[2px] border border-[#dcdfe6] bg-white pl-3 pr-7 text-[13px] leading-none text-[#616266] outline-none transition-colors ${ACCENT_BORDER}`}
+              style={{ width: pageSizeWidth }}
             >
               {pageSizeOptions.map((option) => (
                 <option key={option} value={option}>

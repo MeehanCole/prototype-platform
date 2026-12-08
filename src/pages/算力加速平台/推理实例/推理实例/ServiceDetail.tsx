@@ -1,5 +1,5 @@
 /**
- * 内部推理服务详情 (按图 1:1 还原)
+ * 内部推理实例详情 (按图 1:1 还原)
  * 由列表页点击服务卡片进入；页头返回箭头回到列表
  */
 import { useState } from 'react'
@@ -18,7 +18,6 @@ import {
   Trash2,
 } from 'lucide-react'
 import { InfoDot, StatusBadge } from './_shared'
-import { NewTag } from './feature-tags'
 import { cn } from '@/lib/utils'
 
 import type { ElasticDetail } from './index'
@@ -31,10 +30,25 @@ export interface DetailService {
   status: 'off' | 'running'
   servingId: string
   framework: string
+  /** 部署场景: 中心部署 / 边缘部署 */
+  scene: '中心部署' | '边缘部署'
   /** 部署模式: 简易模式 / 分布式并行 */
   deployMode: string
   /** 模型并行度, 简易模式固定 1 */
   tensorParallel: string
+  /** 模型并行配置（分布式并行） */
+  parallel: { tp: string; pp: string; dp: string; ep: boolean }
+  /** 付费类型: 按量付费 / 包年包月 */
+  billing: '按量付费' | '包年包月'
+  /** 单价（元/小时 或 元/月） */
+  unitPrice: number
+  /** 共享内存 */
+  sharedMemory: { percent: string; gi: string }
+  /** 高级配置: 配置文件（YAML） */
+  configYaml?: string
+  /** 高级配置: 环境变量 */
+  headEnvs?: { key: string; value: string }[]
+  workerEnvs?: { key: string; value: string }[]
   /** 弹性模式: 常规模式 / Serverless 模式 */
   elasticMode: string
   /** 模型副本数 */
@@ -61,6 +75,8 @@ export interface DetailService {
     disk: string
     oversub: string
     net: string
+    /** 单价（元/小时，包年包月时为月价） */
+    price?: number
   }
 }
 
@@ -448,6 +464,7 @@ const SPEC_COLS = [
   '系统盘',
   '显存超分',
   '高速网络',
+  '单价',
 ]
 
 export function ServiceDetail({
@@ -477,7 +494,7 @@ export function ServiceDetail({
           <ArrowLeft size={15} />
         </button>
         <span className="w-px h-3.5 bg-[#d9dce3]" />
-        <h1 className="text-[14px] font-medium text-[#1f2329]">内部推理服务详情</h1>
+        <h1 className="text-[14px] font-medium text-[#1f2329]">内部推理实例详情</h1>
       </div>
 
       <div className="flex-1 overflow-y-auto px-6 py-3">
@@ -493,8 +510,8 @@ export function ServiceDetail({
 
           <div className="mt-3 flex gap-8 text-[12px]">
             <div className="flex-1 min-w-0 space-y-2.5">
-              <Cell label="服务ID" value={svc.servingId} />
-              <Cell label="部署场景" value="中心部署" />
+              <Cell label="实例ID" value={svc.servingId} />
+              <Cell label="部署场景" value={svc.scene} />
               <Cell label="推理框架" value={svc.framework} />
             </div>
             <div className="flex-1 min-w-0 space-y-2.5">
@@ -572,9 +589,9 @@ export function ServiceDetail({
             <Section title="模型信息">
               <Row label="模型名称">{svc.modelName}</Row>
               <Row label="模型分支">{svc.modelBranch}</Row>
-              <Row label="服务模型名称">{svc.modelName}</Row>
-              <Row label="服务模型版本">{svc.modelVersion}</Row>
-              <Row label="模型服务上下文长度">-</Row>
+              <Row label="实例模型名称">{svc.modelName}</Row>
+              <Row label="实例模型版本">{svc.modelVersion}</Row>
+              <Row label="实例模型上下文长度">-</Row>
             </Section>
 
             <Section title="调度配置">
@@ -595,12 +612,69 @@ export function ServiceDetail({
 
             <Section title="分布式部署">
               <Row label="部署模式">{svc.deployMode}</Row>
-              <Row label="TP并行">{svc.tensorParallel}</Row>
+              {svc.deployMode === '分布式并行' ? (
+                <Row label="模型并行">
+                  <div className="leading-7">
+                    <div>TP并行: {svc.parallel.tp || '-'}</div>
+                    <div>PP并行: {svc.parallel.pp || '-'}</div>
+                    <div>DP并行: {svc.parallel.dp || '-'}</div>
+                    <div>EP并行: {svc.parallel.ep ? '启用' : '未启用'}</div>
+                  </div>
+                </Row>
+              ) : (
+                <Row label="TP并行">{svc.tensorParallel}</Row>
+              )}
             </Section>
+
+            <Section title="资源与计费">
+              <Row label="付费类型">{svc.billing}</Row>
+              <Row label="单价">
+                ¥{svc.unitPrice.toFixed(2)}
+                {svc.billing === '按量付费' ? '/小时' : '/月'}
+              </Row>
+              <Row label="共享内存">
+                {svc.sharedMemory.percent}% ({svc.sharedMemory.gi}Gi)
+              </Row>
+            </Section>
+
+            {(svc.configYaml || svc.headEnvs?.length || svc.workerEnvs?.length) && (
+              <Section title="高级配置">
+                {svc.configYaml && (
+                  <Row label="配置文件">
+                    <pre className="max-w-[720px] overflow-x-auto whitespace-pre-wrap break-all rounded-[2px] bg-[#f7f8fa] px-2.5 py-1.5 font-mono text-[11px] leading-5 text-[#4e5969]">
+                      {svc.configYaml}
+                    </pre>
+                  </Row>
+                )}
+                {(svc.headEnvs?.length || svc.workerEnvs?.length) ? (
+                  <Row label="环境变量">
+                    <div className="space-y-1 py-0.5">
+                      {[
+                        { title: 'Head 环境变量', rows: svc.headEnvs ?? [] },
+                        { title: 'Worker 环境变量', rows: svc.workerEnvs ?? [] },
+                      ]
+                        .filter((g) => g.rows.length > 0)
+                        .map((g) => (
+                          <div key={g.title}>
+                            <div className="text-[11px] text-[#8f959e]">{g.title}</div>
+                            {g.rows.map((r) => (
+                              <div key={`${g.title}-${r.key}`} className="flex gap-2">
+                                <code className="rounded-[2px] bg-[#f7f8fa] px-1.5 font-mono text-[11px] text-[#1f2329]">
+                                  {r.key}
+                                </code>
+                                <span className="text-[11px] text-[#4e5969]">= {r.value}</span>
+                              </div>
+                            ))}
+                          </div>
+                        ))}
+                    </div>
+                  </Row>
+                ) : null}
+              </Section>
+            )}
 
             <Section
               title="弹性伸缩"
-              tag={svc.elastic.mode === '指标模式' ? <NewTag code="F-DETAIL" /> : undefined}
             >
               <Row label="弹性模式">{svc.elastic.mode}</Row>
 
@@ -682,6 +756,9 @@ export function ServiceDetail({
                       <td className="whitespace-nowrap px-3 py-2.5 text-[#1f2329]">{svc.spec.disk}</td>
                       <td className="whitespace-nowrap px-3 py-2.5 text-[#1f2329]">{svc.spec.oversub}</td>
                       <td className="whitespace-nowrap px-3 py-2.5 text-[#1f2329]">{svc.spec.net}</td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-[#f53f3f]">
+                        {svc.spec.price == null ? '-' : `¥${svc.spec.price.toFixed(2)}${svc.billing === '按量付费' ? '/小时' : '/月'}`}
+                      </td>
                     </tr>
                   </tbody>
                 </table>

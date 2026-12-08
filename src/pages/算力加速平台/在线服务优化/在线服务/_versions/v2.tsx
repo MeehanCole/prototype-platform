@@ -33,7 +33,7 @@ type ServiceRow = {
   rpm?: string
 }
 
-const API_BASE = 'http://kgateway.10.4.13.17.nip.io/uat/compatible-mode/v1/chat/completions'
+const API_BASE = 'http://kgateway.10.4.13.17.nip.io/uat/openai/v1/chat/completions'
 
 const SERVICE_ROWS: ServiceRow[] = [
   {

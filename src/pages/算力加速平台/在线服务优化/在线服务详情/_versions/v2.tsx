@@ -31,8 +31,8 @@ function EmptyIllustration() {
   )
 }
 
-const OPENAI_BASE_URL = 'http://kgateway.10.4.13.17.nip.io/uat/compatible-mode/v1'
-const ANTHROPIC_BASE_URL = 'http://kgateway.10.4.13.17.nip.io/uat/apps/anthropic'
+const OPENAI_BASE_URL = 'http://kgateway.10.4.13.17.nip.io/uat/openai/v1'
+const ANTHROPIC_BASE_URL = 'http://kgateway.10.4.13.17.nip.io/uat/anthropic'
 
 type DocCategory = 'responses' | 'chat' | 'messages'
 type DocLang = 'curl' | 'python'
@@ -281,7 +281,7 @@ export default function Page({ __showFeat = true }: { __showFeat?: boolean }) {
   const d: ServiceDetail = DETAILS[name] || DEFAULT_DETAIL
   const initTab = (params.get('tab') || 'config') as 'config' | 'usage' | 'api'
   const [tab, setTab] = useState<'config' | 'usage' | 'api'>(initTab)
-  const [docCategory, setDocCategory] = useState<DocCategory>('responses')
+  const [docCategory, setDocCategory] = useState<DocCategory>('chat')
   const [docLang, setDocLang] = useState<DocLang>('curl')
   const [codeCopied, setCodeCopied] = useState(false)
   const [instances] = useState(d.instances)
@@ -736,8 +736,8 @@ export default function Page({ __showFeat = true }: { __showFeat?: boolean }) {
                   >
                     {(
                       [
-                        { key: 'responses', label: 'Responses', icon: <OpenAiIcon /> },
                         { key: 'chat', label: 'Chat Completions', icon: <OpenAiIcon /> },
+                        { key: 'responses', label: 'Responses', icon: <OpenAiIcon /> },
                         { key: 'messages', label: 'Messages', icon: <AnthropicIcon /> },
                       ] as const
                     ).map((item) => {

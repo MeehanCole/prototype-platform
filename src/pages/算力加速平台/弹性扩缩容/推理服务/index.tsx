@@ -9,8 +9,9 @@ import { useSearchParams } from 'react-router-dom'
 import { AppShell, StatusBadge } from './_shared'
 import { DocPanel, DocProvider, FEATURES, NewTag } from './feature-tags'
 import { CreateInferenceService } from './CreateInferenceService'
-import { ServiceDetail } from './ServiceDetail'
-import type { DetailService } from './ServiceDetail'
+// 详情页与「算力加速平台/推理实例」共用同一实现，避免两份拷贝内容不一致
+import { ServiceDetail } from '../../推理实例/推理实例/ServiceDetail'
+import type { DetailService } from '../../推理实例/推理实例/ServiceDetail'
 import { cn } from '@/lib/utils'
 
 type Status = 'off' | 'running'
@@ -278,8 +279,21 @@ function toDetail(svc: InferenceService, elasticOverride?: ElasticDetail): Detai
     status: svc.status,
     servingId: svc.servingId,
     framework: svc.framework,
+    scene: svc.id === 'svc-5' ? '边缘部署' : '中心部署',
     deployMode: svc.deployMode,
     tensorParallel: svc.deployMode === '分布式并行' ? '2' : '1',
+    parallel: {
+      tp: svc.deployMode === '分布式并行' ? '2' : '1',
+      pp: svc.deployMode === '分布式并行' ? '1' : '-',
+      dp: svc.deployMode === '分布式并行' ? '1' : '-',
+      ep: false,
+    },
+    billing: svc.id === 'svc-2' || svc.id === 'svc-4' ? '包年包月' : '按量付费',
+    unitPrice: isVgpu ? 6.2 : isDual ? 33.6 : 16.8,
+    sharedMemory: { percent: '25', gi: isDual ? '50.00' : '2.00' },
+    configYaml: 'max-model-len: 16384\nserved-model-name: ' + svc.model.replace(/^官方\s*/, ''),
+    headEnvs: [{ key: 'VLLM_USE_V1', value: '1' }],
+    workerEnvs: svc.deployMode === '分布式并行' ? [{ key: 'NCCL_DEBUG', value: 'INFO' }] : [],
     elasticMode: '常规模式',
     modelReplicas: svc.modelReplicas,
     priority: svc.priority,
@@ -303,6 +317,7 @@ function toDetail(svc: InferenceService, elasticOverride?: ElasticDetail): Detai
       disk: '30 Gi',
       oversub: isVgpu ? '开启虚拟显存' : '未开启',
       net: svc.network,
+      price: isVgpu ? 6.2 : isDual ? 33.6 : 16.8,
     },
   }
 }

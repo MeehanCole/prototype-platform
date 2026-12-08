@@ -80,7 +80,7 @@ API 文档中 `model` 字段统一取「调用模型名」；「关联模型」�
 **FR-6 【API 文档】双协议调用示例重构**（Must）：精简原冗余的三步结构为「1. 获取 API Key」+「2. 调用示例」两步闭环：
 - **未发布提醒**：当服务处于 `未发布` 状态时，页签顶部展示浅黄提示「当前在线服务尚未发布，发布后即可通过以下接口与密钥正常发起调用。」（已发布服务不显示）；
 - **1. 获取 API Key**：移除原冗余的 `Linux/MacOS | CMD | PowerShell` 环境变量配置框，引导跳转至「API Key 管理页面」（可点击直达）创建密钥并完成服务绑定，直接将示例代码中的 `YOUR_API_KEY` 替换为实际密钥即可运行；
-- **2. 调用示例**：移除原歧义的「编辑」按钮，采用平铺三分类接口切换 **`Responses`**（配 OpenAI 图标，Base URL 为 `.../compatible-mode/v1`）、**`Chat Completions`**（配 OpenAI 图标，Base URL 为 `.../compatible-mode/v1`）、**`Messages`**（配 Anthropic 图标，SDK `base_url` 为不带 `/v1` 的 `.../apps/anthropic`，cURL 直连 `.../apps/anthropic/v1/messages`）；代码卡片顶栏支持切换 **`curl` / `python`** 并在右上角提供纯图标一键复制，代码内自动带入当前服务的 `调用模型名`。
+- **2. 调用示例**：移除原歧义的「编辑」按钮，采用平铺三分类接口切换 **`Chat Completions`**（配 OpenAI 图标，Base URL 为 `.../openai/v1`）、**`Responses`**（配 OpenAI 图标，Base URL 为 `.../openai/v1`）、**`Messages`**（配 Anthropic 图标，SDK `base_url` 为不带 `/v1` 的 `.../anthropic`，cURL 直连 `.../anthropic/v1/messages`）；代码卡片顶栏支持切换 **`curl` / `python`** 并在右上角提供纯图标一键复制，代码内自动带入当前服务的 `调用模型名`。
 
 ## 6. 详情页布局优化（概览卡 + 纯策略 Tab）
 

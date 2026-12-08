@@ -4,8 +4,8 @@ import { DocPanel, DocProvider, FEATURES, NewTag } from '../feature-tags'
 import { PlatformHeader, SideNav } from '../../在线服务/_shared'
 
 /** 平台统一网关兼容协议 Base URL（所有已发布在线服务共用） */
-const OPENAI_BASE_URL = 'http://kgateway.10.4.13.17.nip.io/uat/compatible-mode/v1'
-const ANTHROPIC_BASE_URL = 'http://kgateway.10.4.13.17.nip.io/uat/apps/anthropic'
+const OPENAI_BASE_URL = 'http://kgateway.10.4.13.17.nip.io/uat/openai/v1'
+const ANTHROPIC_BASE_URL = 'http://kgateway.10.4.13.17.nip.io/uat/anthropic'
 
 interface ServiceBinding {
   name: string

@@ -1,0 +1,19 @@
+{
+  "title": "镜像管理",
+  "product": "算力加速平台",
+  "requirement": "基础资源",
+  "module": "基础资源",
+  "source": "screenshot",
+  "designSystem": "element-plus",
+  "status": "draft",
+  "updatedAt": "2026-12-07",
+  "description": "算力加速平台-基础资源 · 镜像管理：按镜像来源分 Tab 浏览（容器镜像 / 镜像仓库），卡片式展示镜像图标、名称、版本、镜像大小、镜像类型与镜像地址，支持新建主机实例、查看详情与删除，右下角条数切换与页码跳转。",
+  "tags": [
+    "算力加速平台",
+    "基础资源",
+    "镜像管理",
+    "容器镜像",
+    "镜像仓库",
+    "harbor"
+  ]
+}

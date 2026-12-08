@@ -1,14 +1,13 @@
 /**
- * 创建内部推理服务 (按图 1:1 还原)
- * 子视图: 由推理服务列表页的「创建」按钮进入，返回箭头/取消回到列表
+ * 创建内部推理实例 (按图 1:1 还原)
+ * 子视图: 由推理实例列表页的「创建」按钮进入，返回箭头/取消回到列表
  */
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import type { ReactNode } from 'react'
-import { ArrowLeft, ArrowUp, Check, ChevronDown, ChevronUp, CircleX, Info, Minus, Plus, Trash2, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, ArrowUp, Check, ChevronDown, ChevronUp, CirclePlus, CircleX, Info, Maximize2, Minimize2, Minus, Plus, Trash2, TriangleAlert } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { InfoDot } from './_shared'
-import { NewTag } from './feature-tags'
 
 const LABEL_W = 'w-[88px]'
 const FIELD_W = 'w-[304px]'
@@ -276,33 +275,37 @@ const PROM_METRICS: { name: string; desc: string }[] = [
 type MetricCond = { id: number; key: string; th: string }
 
 const SPECS = [
-  { model: '英伟达 H100', virt: '整卡', count: '1卡', ratio: '100%', mem: '81559Mi', cpu: '32核', ram: '10Gi', disk: '30Gi', over: '未开启', net: '无' },
-  { model: '英伟达 H100', virt: '整卡', count: '1卡', ratio: '100%', mem: '81559Mi', cpu: '24核', ram: '100Gi', disk: '30Gi', over: '未开启', net: '无' },
-  { model: '英伟达 H100', virt: '整卡', count: '2卡', ratio: '100%', mem: '81559Mi', cpu: '2核', ram: '4Gi', disk: '30Gi', over: '未开启', net: '无' },
-  { model: '英伟达 H100', virt: '整卡', count: '2卡', ratio: '100%', mem: '81559Mi', cpu: '2核', ram: '3Gi', disk: '30Gi', over: '开启虚拟显存', net: '无' },
-  { model: '英伟达 H100', virt: '整卡', count: '2卡', ratio: '100%', mem: '81559Mi', cpu: '10核', ram: '24Gi', disk: '30Gi', over: '未开启', net: '无' },
+  { model: '英伟达 H100', virt: '整卡', count: '1卡', ratio: '100%', mem: '81559Mi', arch: 'x86_64', cpu: '32核', ram: '10Gi', disk: '30Gi', over: '未开启', net: '无', price: 16.8 },
+  { model: '英伟达 H100', virt: '整卡', count: '1卡', ratio: '100%', mem: '81559Mi', arch: 'x86_64', cpu: '24核', ram: '100Gi', disk: '30Gi', over: '未开启', net: '无', price: 15.2 },
+  { model: '英伟达 H100', virt: '整卡', count: '2卡', ratio: '100%', mem: '81559Mi', arch: 'x86_64', cpu: '2核', ram: '4Gi', disk: '30Gi', over: '未开启', net: '无', price: 32.0 },
+  { model: '英伟达 H100', virt: '整卡', count: '2卡', ratio: '100%', mem: '81559Mi', arch: 'x86_64', cpu: '2核', ram: '3Gi', disk: '30Gi', over: '开启虚拟显存', net: '无', price: 33.6 },
+  { model: '英伟达 H100', virt: '整卡', count: '2卡', ratio: '100%', mem: '81559Mi', arch: 'x86_64', cpu: '10核', ram: '24Gi', disk: '30Gi', over: '未开启', net: '无', price: 34.4 },
   // 以下为多厂商机型（原型示例数据，实际配额/规格以平台为准）
-  { model: '华为昇腾 910B', virt: '整卡', count: '1卡', ratio: '100%', mem: '65536Mi', cpu: '32核', ram: '200Gi', disk: '30Gi', over: '未开启', net: '无' },
-  { model: 'Metax C500', virt: '整卡', count: '1卡', ratio: '100%', mem: '65536Mi', cpu: '24核', ram: '100Gi', disk: '30Gi', over: '未开启', net: '无' },
-  { model: '寒武纪 MLU370-X8', virt: '整卡', count: '1卡', ratio: '100%', mem: '49152Mi', cpu: '16核', ram: '64Gi', disk: '30Gi', over: '未开启', net: '无' },
-  { model: '海光 DCU Z100', virt: '整卡', count: '1卡', ratio: '100%', mem: '32768Mi', cpu: '32核', ram: '200Gi', disk: '30Gi', over: '未开启', net: '无' },
-  { model: '天数智芯 BI-V150', virt: '整卡', count: '1卡', ratio: '100%', mem: '32768Mi', cpu: '16核', ram: '64Gi', disk: '30Gi', over: '未开启', net: '无' },
+  { model: '华为昇腾 910B', virt: '整卡', count: '1卡', ratio: '100%', mem: '65536Mi', arch: 'arm64', cpu: '32核', ram: '200Gi', disk: '30Gi', over: '未开启', net: '无', price: 12.6 },
+  { model: 'Metax C500', virt: '整卡', count: '1卡', ratio: '100%', mem: '65536Mi', arch: 'x86_64', cpu: '24核', ram: '100Gi', disk: '30Gi', over: '未开启', net: '无', price: 11.8 },
+  { model: '寒武纪 MLU370-X8', virt: '整卡', count: '1卡', ratio: '100%', mem: '49152Mi', arch: 'x86_64', cpu: '16核', ram: '64Gi', disk: '30Gi', over: '未开启', net: '无', price: 8.5 },
+  { model: '海光 DCU Z100', virt: '整卡', count: '1卡', ratio: '100%', mem: '32768Mi', arch: 'x86_64', cpu: '32核', ram: '200Gi', disk: '30Gi', over: '未开启', net: '无', price: 9.2 },
+  { model: '天数智芯 BI-V150', virt: '整卡', count: '1卡', ratio: '100%', mem: '32768Mi', arch: 'x86_64', cpu: '16核', ram: '64Gi', disk: '30Gi', over: '未开启', net: '无', price: 7.8 },
 ]
 
-const SPEC_COLS = ['算力型号', '虚拟化类型', '算力数量', '算力比例', '显存', 'CPU', '内存', '系统盘', '显存超分', '高速网络']
+const SPEC_COLS = ['算力型号', '虚拟化类型', '算力数量', '算力比例', '显存', '系统架构', 'CPU', '内存', '系统盘', '显存超分', '高速网络', '价格']
 
 const COL_W: Record<string, string> = {
-  算力型号: 'w-[110px]',
-  虚拟化类型: 'w-[80px]',
-  算力数量: 'w-[66px]',
-  算力比例: 'w-[66px]',
-  显存: 'w-[86px]',
-  CPU: 'w-[62px]',
-  内存: 'w-[70px]',
-  系统盘: 'w-[70px]',
-  显存超分: 'w-[96px]',
-  高速网络: 'w-auto',
+  算力型号: 'w-[104px]',
+  虚拟化类型: 'w-[76px]',
+  算力数量: 'w-[64px]',
+  算力比例: 'w-[64px]',
+  显存: 'w-[78px]',
+  系统架构: 'w-[80px]',
+  CPU: 'w-[56px]',
+  内存: 'w-[62px]',
+  系统盘: 'w-[62px]',
+  显存超分: 'w-[88px]',
+  高速网络: 'w-[66px]',
+  价格: 'w-auto',
 }
+
+type EnvRow = { id: number; key: string; value: string }
 
 /** 编辑态的初始数据（结构上与列表服务对象兼容） */
 export interface EditSeed {
@@ -397,6 +400,8 @@ export function CreateInferenceService({
   const [specError, setSpecError] = useState(false)
   const [exprError, setExprError] = useState<'empty' | 'noCompare' | null>(null)
   const [pool, setPool] = useState(seed?.pool ?? 'nv-h100-gpu（nv-zhanghu-ceshi）')
+  const [billing, setBilling] = useState<'payg' | 'subscription'>('payg')
+  const [scheduleOpen, setScheduleOpen] = useState(true)
   const [priority, setPriority] = useState(seed?.priority ?? '低')
   const [allModel, setAllModel] = useState(false)
   const [h100, setH100] = useState(false)
@@ -416,7 +421,12 @@ export function CreateInferenceService({
   const [pp, setPp] = useState('')
   const [dp, setDp] = useState('')
   const [ep, setEp] = useState(false)
-  const [advanced, setAdvanced] = useState(false)
+  const [advanced, setAdvanced] = useState(true)
+  const [configYaml, setConfigYaml] = useState('max-model-len: 16384')
+  const [configExpanded, setConfigExpanded] = useState(false)
+  const [headEnvs, setHeadEnvs] = useState<EnvRow[]>([])
+  const [workerEnvs, setWorkerEnvs] = useState<EnvRow[]>([])
+  const [costDetailOpen, setCostDetailOpen] = useState(false)
   const [elastic, setElastic] = useState<'resident' | 'serverless' | 'metric'>(
     previewElastic ?? seedMode,
   )
@@ -438,8 +448,42 @@ export function CreateInferenceService({
   const [maxReq, setMaxReq] = useState(seedElastic?.maxRequests ?? '20.0')
 
   // 算力型号来自「资源规格 → 算力规格」的选中行（不是独立选择）
-  const selectedModel = specIdx !== null ? SPECS[specIdx].model : null
+  const selectedSpec = specIdx !== null ? SPECS[specIdx] : null
+  const selectedModel = selectedSpec?.model ?? null
   const metricList = selectedModel ? GPU_METRICS[selectedModel] ?? [] : []
+
+  // 按资源池 / 算力型号 / 算力数量筛选规格行
+  const visibleSpecs = SPECS.map((s, idx) => ({ ...s, idx })).filter((s) => {
+    if (!pool) return false
+    if (h100 && !allModel && s.model !== '英伟达 H100') return false
+    if (count !== '全部' && s.count !== `${count}卡`) return false
+    return true
+  })
+
+  // 共享内存容量（Gi）按选中规格内存 × 百分比实时换算
+  const specRamGi = selectedSpec ? Number(selectedSpec.ram.replace(/[^\d.]/g, '')) || 0 : 0
+  const shmGi = ((specRamGi * (Number(shm) || 0)) / 100).toFixed(2)
+
+  // 费用预估：选中规格单价 × 副本数（包年包月按 720h × 0.85 折算月价）
+  const activeReplicaCount = Math.max(
+    1,
+    Number(
+      elastic === 'resident'
+        ? replicas
+        : elastic === 'serverless'
+          ? minReplicas
+          : metricMinReplicas,
+    ) || 1,
+  )
+  const unitPrice = selectedSpec
+    ? billing === 'payg'
+      ? selectedSpec.price
+      : Number((selectedSpec.price * 720 * 0.85).toFixed(2))
+    : 0
+  const totalPrice = Number((unitPrice * activeReplicaCount).toFixed(2))
+  const priceUnit = billing === 'payg' ? '/小时' : '/月'
+  const formatPrice = (v: number) => (v === 0 ? '0' : v.toFixed(2))
+  const configLines = Math.max(1, configYaml.split('\n').length)
   // 提交：把表单状态组装成列表可用的载荷
   const handleSubmit = () => {
     if (!name.trim()) {
@@ -568,7 +612,7 @@ export function CreateInferenceService({
         </button>
         <span className="w-px h-3.5 bg-[#d9dce3]" />
         <h1 className="text-[14px] font-medium text-[#1f2329]">
-          {mode === 'edit' ? '编辑内部推理服务' : '创建内部推理服务'}
+          {mode === 'edit' ? '编辑内部推理实例' : '创建内部推理实例'}
         </h1>
       </div>
 
@@ -579,27 +623,34 @@ export function CreateInferenceService({
           <Field label="部署场景" required>
             <div className="flex items-center gap-5 h-8">
               <button
+                type="button"
                 onClick={() => setScene('center')}
-                className="flex items-center gap-1.5 text-[12px] text-[#1f2329]"
+                className={cn(
+                  'flex items-center gap-1.5 text-[12px]',
+                  scene === 'center' ? 'text-[#1668ff]' : 'text-[#1f2329]',
+                )}
               >
                 <Radio checked={scene === 'center'} />
                 中心部署
               </button>
               <button
-                disabled
-                title="边缘部署暂未开放"
-                className="flex cursor-not-allowed items-center gap-1.5 text-[12px] text-[#c9cdd4]"
+                type="button"
+                onClick={() => setScene('edge')}
+                className={cn(
+                  'flex items-center gap-1.5 text-[12px]',
+                  scene === 'edge' ? 'text-[#1668ff]' : 'text-[#1f2329]',
+                )}
               >
-                <Radio checked={false} />
+                <Radio checked={scene === 'edge'} />
                 边缘部署
               </button>
             </div>
           </Field>
 
           <Field
-            label="服务名称"
+            label="实例名称"
             required
-            hint={nameError ? <span className="text-[#f53f3f]">请输入服务名称</span> : undefined}
+            hint={nameError ? <span className="text-[#f53f3f]">请输入实例名称</span> : undefined}
           >
             <div className={cn('relative', FIELD_W)}>
               <input
@@ -608,7 +659,7 @@ export function CreateInferenceService({
                   setName(e.target.value.slice(0, 56))
                   setNameError(false)
                 }}
-                placeholder="请输入服务名称"
+                placeholder="请输入实例名称"
                 className={cn(INPUT, 'w-full pr-14', nameError && 'border-[#f53f3f]')}
               />
               <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-[#c9cdd4]">
@@ -620,7 +671,6 @@ export function CreateInferenceService({
           <Field
             label="推理框架"
             required
-            tag={<NewTag code="F-LIMIT" compact />}
             hint="一般情况推荐选择vLLM，如果需要CPU offload能力请选择KTransformer"
           >
             <div className={cn('relative', FIELD_W)}>
@@ -648,10 +698,12 @@ export function CreateInferenceService({
             <div className="space-y-2">
               <div className="flex items-center gap-5 h-5">
                 <button
+                  type="button"
                   onClick={() => mode !== 'edit' && setModelSource('official')}
                   disabled={mode === 'edit'}
                   className={cn(
-                    'flex items-center gap-1.5 text-[12px] text-[#1f2329]',
+                    'flex items-center gap-1.5 text-[12px]',
+                    modelSource === 'official' ? 'text-[#1668ff]' : 'text-[#1f2329]',
                     mode === 'edit' && 'cursor-not-allowed opacity-50',
                   )}
                 >
@@ -659,10 +711,12 @@ export function CreateInferenceService({
                   官方模型
                 </button>
                 <button
+                  type="button"
                   onClick={() => mode !== 'edit' && setModelSource('private')}
                   disabled={mode === 'edit'}
                   className={cn(
-                    'flex items-center gap-1.5 text-[12px] text-[#1f2329]',
+                    'flex items-center gap-1.5 text-[12px]',
+                    modelSource === 'private' ? 'text-[#1668ff]' : 'text-[#1f2329]',
                     mode === 'edit' && 'cursor-not-allowed opacity-50',
                   )}
                 >
@@ -710,10 +764,14 @@ export function CreateInferenceService({
             <div className={cn('relative', FIELD_W)}>
               <select
                 value={pool}
-                onChange={(e) => setPool(e.target.value)}
-                className={cn(INPUT, 'w-full appearance-none pr-8')}
+                onChange={(e) => {
+                  setPool(e.target.value)
+                  if (!e.target.value) setSpecIdx(null)
+                }}
+                className={cn(INPUT, 'w-full appearance-none pr-8', !pool && 'text-[#c9cdd4]')}
               >
-                <option>nv-h100-gpu（nv-zhanghu-ceshi）</option>
+                <option value="">请选择资源池</option>
+                <option value="nv-h100-gpu（nv-zhanghu-ceshi）">nv-h100-gpu（nv-zhanghu-ceshi）</option>
               </select>
               <ChevronDown
                 size={13}
@@ -722,58 +780,64 @@ export function CreateInferenceService({
             </div>
           </Field>
 
-          <Field label="负载优先级" required>
-            <div className="space-y-1.5">
-              <div className="inline-flex">
-                {['低', '中', '高', '最高'].map((p) => (
+          <Field label="付费类型" required alignTop>
+            <div className="flex items-stretch gap-3">
+              {[
+                { key: 'payg' as const, title: '按量付费', desc: '先使用后付费' },
+                { key: 'subscription' as const, title: '包年包月', desc: '先付费后使用' },
+              ].map((item) => {
+                const active = billing === item.key
+                return (
                   <button
-                    key={p}
-                    onClick={() => setPriority(p)}
+                    key={item.key}
+                    type="button"
+                    onClick={() => setBilling(item.key)}
                     className={cn(
-                      'h-7 w-[52px] text-[12px] border border-[#d9dce3] -ml-px first:ml-0 first:rounded-l-[2px] last:rounded-r-[2px]',
-                      priority === p
-                        ? 'bg-[#1668ff] border-[#1668ff] text-white'
-                        : 'bg-white text-[#1f2329] hover:text-[#1668ff]',
+                      'flex min-w-[140px] items-center gap-2.5 rounded-[2px] border px-3.5 py-2 text-left transition-colors',
+                      active
+                        ? 'border-[#1668ff] bg-white'
+                        : 'border-[#e5e6eb] bg-white hover:border-[#1668ff]',
                     )}
                   >
-                    {p}
+                    <Radio checked={active} />
+                    <span className="flex flex-col">
+                      <span
+                        className={cn(
+                          'text-[12px] font-medium leading-4',
+                          active ? 'text-[#1668ff]' : 'text-[#1f2329]',
+                        )}
+                      >
+                        {item.title}
+                      </span>
+                      <span className="mt-1 text-[11px] leading-4 text-[#8f959e]">{item.desc}</span>
+                    </span>
                   </button>
-                ))}
-              </div>
-              <div className="space-y-1 text-[11px] text-[#8f959e]">
-                <p className="flex items-start gap-1">
-                  <InfoDot />
-                  优先级越高，算力分配越优先
-                </p>
-                <p className="flex items-start gap-1">
-                  <InfoDot />
-                  于抢占后，高优先级负载可以抢占低优先级负载资源
-                </p>
-                <p>
-                  当前资源池是否允许抢占：<span className="text-[#f53f3f]">否</span>
-                </p>
-              </div>
+                )
+              })}
             </div>
           </Field>
 
           <Field label="算力型号">
             <div className="flex items-center gap-5 h-8 text-[12px] text-[#1f2329]">
-              <button onClick={() => setAllModel(!allModel)} className="flex items-center gap-1.5">
+              <button type="button" onClick={() => setAllModel(!allModel)} className="flex items-center gap-1.5">
                 <CheckBox checked={allModel} />
                 全部
               </button>
-              <button onClick={() => setH100(!h100)} className="flex items-center gap-1.5">
-                <CheckBox checked={h100} />
-                英伟达 H100
-              </button>
+              {pool && (
+                <button type="button" onClick={() => setH100(!h100)} className="flex items-center gap-1.5">
+                  <CheckBox checked={h100} />
+                  英伟达 H100
+                </button>
+              )}
             </div>
           </Field>
 
-          <Field label="算力数量">
+          <Field label="算力数量" required>
             <div className="inline-flex">
-              {['全部', '1', '2'].map((c) => (
+              {(pool ? ['全部', '1', '2'] : ['全部']).map((c) => (
                 <button
                   key={c}
+                  type="button"
                   onClick={() => setCount(c)}
                   className={cn(
                     'h-7 w-[52px] text-[12px] border border-[#d9dce3] -ml-px first:ml-0 first:rounded-l-[2px] last:rounded-r-[2px]',
@@ -794,49 +858,74 @@ export function CreateInferenceService({
             alignTop
             hint={specError ? <span className="text-[#f53f3f]">指标模式需先选择算力规格</span> : undefined}
           >
-            <div className="rounded-[2px] border border-[#e5e6eb] overflow-hidden">
+            <div className="rounded-[2px] border border-[#e5e6eb] overflow-x-auto">
               <table className="w-full text-[12px]">
                 <thead>
-                  <tr className="bg-[#f7f8fa] text-[#8f959e]">
+                  <tr className="bg-[#f4f6fa] text-[#4e5969]">
                     <th className="w-8" />
                     {SPEC_COLS.map((c) => (
                       <th
                         key={c}
                         className={cn(
-                          'text-left font-normal py-1.5 pr-4 whitespace-nowrap',
+                          'text-left font-normal py-2 pr-3 whitespace-nowrap',
                           COL_W[c],
                         )}
                       >
-                        {c}
+                        <span className="inline-flex items-center gap-1">
+                          {c}
+                          {c === '系统架构' && (
+                            <span title="节点 CPU 系统架构（x86_64 / arm64）" className="inline-flex">
+                              <Info size={12} className="text-[#4e5969]" />
+                            </span>
+                          )}
+                        </span>
                       </th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
-                  {SPECS.map((s, i) => (
-                    <tr
-                      key={i}
-                      onClick={() => setSpecIdx(i)}
-                      className={cn(
-                        'border-t border-[#f0f1f3] cursor-pointer',
-                        specIdx === i ? 'bg-[#f2f7ff]' : 'hover:bg-[#fafbfc]',
-                      )}
-                    >
-                      <td className="pl-3 py-1.5">
-                        <Radio checked={specIdx === i} />
+                  {visibleSpecs.length === 0 ? (
+                    <tr className="border-t border-[#f0f1f3]">
+                      <td colSpan={SPEC_COLS.length + 1} className="py-6 text-center text-[12px] text-[#8f959e]">
+                        暂无数据
                       </td>
-                      <td className="py-1.5 pr-4 whitespace-nowrap text-[#1f2329]">{s.model}</td>
-                      <td className="py-1.5 pr-4 whitespace-nowrap text-[#1f2329]">{s.virt}</td>
-                      <td className="py-1.5 pr-4 whitespace-nowrap text-[#1f2329]">{s.count}</td>
-                      <td className="py-1.5 pr-4 whitespace-nowrap text-[#1f2329]">{s.ratio}</td>
-                      <td className="py-1.5 pr-4 whitespace-nowrap text-[#1f2329]">{s.mem}</td>
-                      <td className="py-1.5 pr-4 whitespace-nowrap text-[#1f2329]">{s.cpu}</td>
-                      <td className="py-1.5 pr-4 whitespace-nowrap text-[#1f2329]">{s.ram}</td>
-                      <td className="py-1.5 pr-4 whitespace-nowrap text-[#1f2329]">{s.disk}</td>
-                      <td className="py-1.5 pr-4 whitespace-nowrap text-[#1f2329]">{s.over}</td>
-                      <td className="py-1.5 whitespace-nowrap text-[#1f2329]">{s.net}</td>
                     </tr>
-                  ))}
+                  ) : (
+                    visibleSpecs.map((s) => (
+                      <tr
+                        key={s.idx}
+                        onClick={() => {
+                          setSpecIdx(s.idx)
+                          setSpecError(false)
+                        }}
+                        className={cn(
+                          'border-t border-[#f0f1f3] cursor-pointer',
+                          specIdx === s.idx ? 'bg-[#f2f7ff]' : 'hover:bg-[#fafbfc]',
+                        )}
+                      >
+                        <td className="pl-3 py-1.5">
+                          <Radio checked={specIdx === s.idx} />
+                        </td>
+                        <td className="py-1.5 pr-3 whitespace-nowrap text-[#1f2329]">{s.model}</td>
+                        <td className="py-1.5 pr-3 whitespace-nowrap text-[#1f2329]">{s.virt}</td>
+                        <td className="py-1.5 pr-3 whitespace-nowrap text-[#1f2329]">{s.count}</td>
+                        <td className="py-1.5 pr-3 whitespace-nowrap text-[#1f2329]">{s.ratio}</td>
+                        <td className="py-1.5 pr-3 whitespace-nowrap text-[#1f2329]">{s.mem}</td>
+                        <td className="py-1.5 pr-3 whitespace-nowrap text-[#1f2329]">{s.arch}</td>
+                        <td className="py-1.5 pr-3 whitespace-nowrap text-[#1f2329]">{s.cpu}</td>
+                        <td className="py-1.5 pr-3 whitespace-nowrap text-[#1f2329]">{s.ram}</td>
+                        <td className="py-1.5 pr-3 whitespace-nowrap text-[#1f2329]">{s.disk}</td>
+                        <td className="py-1.5 pr-3 whitespace-nowrap text-[#1f2329]">{s.over}</td>
+                        <td className="py-1.5 pr-3 whitespace-nowrap text-[#1f2329]">{s.net}</td>
+                        <td className="py-1.5 pr-3 whitespace-nowrap text-[#f53f3f]">
+                          ¥
+                          {billing === 'payg'
+                            ? `${s.price.toFixed(2)}/小时`
+                            : `${(s.price * 720 * 0.85).toFixed(2)}/月`}
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
@@ -857,64 +946,112 @@ export function CreateInferenceService({
                   %
                 </span>
               </div>
-              <span className="text-[12px] text-[#1f2329]">0.00Gi</span>
+              <span className="text-[12px] text-[#1f2329]">{shmGi}Gi</span>
             </div>
           </Field>
 
-          <Field
-            label="组调度"
-            hintInline
-            hint="所有副本同时调度或不调度，避免只调度了 header 节点或只调度了 worker 节点，即占用资源，又无法工作"
-          >
+          {/* 调度策略（可折叠） */}
+          <div className="flex items-center gap-2 pt-2">
+            <span className="w-[88px] text-right text-[12px] font-medium text-[#1668ff]">调度策略</span>
             <button
-              onClick={() => setGang(!gang)}
-              className="flex items-center gap-1.5 h-8 text-[12px] text-[#1f2329]"
+              type="button"
+              onClick={() => setScheduleOpen(!scheduleOpen)}
+              className="flex h-4 w-4 items-center justify-center rounded-[2px] border border-[#1668ff] text-[#1668ff] hover:bg-[#eef4ff]"
+              title={scheduleOpen ? '收起调度策略' : '展开调度策略'}
             >
-              <CheckBox checked={gang} />
-              启用
+              {scheduleOpen ? <Minus size={11} /> : <Plus size={11} />}
             </button>
-          </Field>
+          </div>
 
-          <Field label="拓扑感知调度">
-            <button
-              onClick={() => setTopo(!topo)}
-              className="flex items-center gap-1.5 h-8 text-[12px] text-[#1f2329]"
-            >
-              <CheckBox checked={topo} />
-              节点内拓扑亲和
-            </button>
-          </Field>
+          {scheduleOpen && (
+            <div className="space-y-2.5">
+              <Field label="负载优先级">
+                <div className="space-y-1.5">
+                  <div className="inline-flex">
+                    {['低', '中', '高', '最高'].map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => setPriority(p)}
+                        className={cn(
+                          'h-7 w-[52px] text-[12px] border border-[#d9dce3] -ml-px first:ml-0 first:rounded-l-[2px] last:rounded-r-[2px]',
+                          priority === p
+                            ? 'bg-[#1668ff] border-[#1668ff] text-white'
+                            : 'bg-white text-[#1f2329] hover:text-[#1668ff]',
+                        )}
+                      >
+                        {p}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[#8f959e]">
+                    <span>优先级越高，算力分配越优先</span>
+                    <span>开启抢占后，高优先级负载可以抢占低优先级负载资源</span>
+                    <span>
+                      当前资源池是否允许抢占：<span className="text-[#4e5969]">否</span>
+                    </span>
+                  </div>
+                </div>
+              </Field>
 
-          <Field label="指定加速卡调度">
-            <div className={cn('relative', 'w-[304px]')}>
-              <select className={cn(INPUT, 'w-full appearance-none pr-8 text-[#c9cdd4]')}>
-                <option>请选择加速卡（可多选）</option>
-              </select>
-              <ChevronDown
-                size={13}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8f959e] pointer-events-none"
-              />
+              <Field label="指定加速卡调度">
+                <div className={cn('relative', 'w-[304px]')}>
+                  <select className={cn(INPUT, 'w-full appearance-none pr-8 text-[#c9cdd4]')}>
+                    <option>请选择加速卡（可多选）</option>
+                  </select>
+                  <ChevronDown
+                    size={13}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8f959e] pointer-events-none"
+                  />
+                </div>
+              </Field>
+
+              <Field
+                label="组调度"
+                hintInline
+                hint="所有副本同时调度或不调度，避免只调度了 header 节点或只调度了 worker 节点，即占用资源，又无法工作"
+              >
+                <button
+                  type="button"
+                  onClick={() => setGang(!gang)}
+                  className="flex items-center gap-1.5 h-8 text-[12px] text-[#1f2329]"
+                >
+                  <CheckBox checked={gang} />
+                  启用
+                </button>
+              </Field>
+
+              <Field label="拓扑感知调度">
+                <button
+                  type="button"
+                  onClick={() => setTopo(!topo)}
+                  className="flex items-center gap-1.5 h-8 text-[12px] text-[#1f2329]"
+                >
+                  <CheckBox checked={topo} />
+                  节点内拓扑亲和
+                </button>
+              </Field>
             </div>
-          </Field>
+          )}
         </Section>
 
         {/* 推理配置 */}
         <Section title="推理配置">
-          <Field label="服务模型名称" required>
+          <Field label="实例模型名称" required>
             <div className="flex items-center gap-2">
               <input
                 value={svcName}
                 disabled={mode === 'edit'}
-                title={mode === 'edit' ? '服务模型名称不可修改' : undefined}
+                title={mode === 'edit' ? '实例模型名称不可修改' : undefined}
                 onChange={(e) => setSvcName(e.target.value)}
-                placeholder="请输入服务模型名称"
-                className={cn(INPUT, 'w-[220px]', mode === 'edit' && 'disabled:bg-[#f7f8fa] disabled:text-[#8f959e] disabled:cursor-not-allowed')}
+                placeholder="请输入实例模型名称"
+                className={cn(INPUT, 'w-[280px]', mode === 'edit' && 'disabled:bg-[#f7f8fa] disabled:text-[#8f959e] disabled:cursor-not-allowed')}
               />
               <input
                 value={svcVer}
                 onChange={(e) => setSvcVer(e.target.value)}
-                placeholder="请输入服务模型版本"
-                className={cn(INPUT, 'w-[76px]')}
+                placeholder="请输入实例模型版本"
+                className={cn(INPUT, 'w-[140px]')}
               />
             </div>
           </Field>
@@ -1010,19 +1147,140 @@ export function CreateInferenceService({
           )}
 
           {/* 高级配置 */}
-          <div className="flex items-center gap-2 pt-1">
-            <span className="text-[12px] font-semibold text-[#1668ff]">高级配置</span>
+          <div className="flex items-center gap-2 pt-2">
+            <span className="w-[88px] text-right text-[12px] font-medium text-[#1668ff]">高级配置</span>
             <button
+              type="button"
               onClick={() => setAdvanced(!advanced)}
-              className="w-6 h-5 rounded-[2px] border border-[#d9dce3] flex items-center justify-center text-[#646a73] hover:border-[#1668ff] hover:text-[#1668ff]"
+              className="flex h-4 w-4 items-center justify-center rounded-[2px] border border-[#1668ff] text-[#1668ff] hover:bg-[#eef4ff]"
               title={advanced ? '收起高级配置' : '展开高级配置'}
             >
-              {advanced ? <Minus size={12} /> : <Plus size={12} />}
+              {advanced ? <Minus size={11} /> : <Plus size={11} />}
             </button>
           </div>
           {advanced && (
-            <div className="rounded-[2px] border border-dashed border-[#d9dce3] px-3 py-2 text-[11px] text-[#8f959e]">
-              高级配置项（原型占位）：环境变量、启动命令、健康检查、优雅退出时间等
+            <div className="space-y-4">
+              {/* 配置文件 */}
+              <Field label="配置文件" alignTop>
+                <div className="w-full">
+                  <div className="mb-1 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => setConfigExpanded(!configExpanded)}
+                      title={configExpanded ? '收起编辑区' : '展开编辑区'}
+                      className="flex h-5 w-5 items-center justify-center rounded-[2px] text-[#4e5969] hover:bg-[#f2f3f5] hover:text-[#1668ff]"
+                    >
+                      {configExpanded ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+                    </button>
+                  </div>
+                  <div
+                    className={cn(
+                      'flex w-full overflow-hidden rounded-[2px] border border-[#e5e6eb] bg-white font-mono text-[12px] leading-6',
+                      configExpanded ? 'h-[320px]' : 'h-[196px]',
+                    )}
+                  >
+                    <div className="w-10 shrink-0 select-none border-r border-[#e5e6eb] bg-[#f7f8fa] py-1.5 pr-2.5 text-right text-[#8f959e]">
+                      {Array.from({ length: configLines }, (_, idx) => (
+                        <div key={idx}>{idx + 1}</div>
+                      ))}
+                    </div>
+                    <div className="relative flex-1 overflow-auto">
+                      <div className="pointer-events-none absolute inset-x-0 top-1.5 h-6 bg-[#eef4ff]/70" />
+                      <textarea
+                        value={configYaml}
+                        onChange={(e) => setConfigYaml(e.target.value)}
+                        spellCheck={false}
+                        placeholder="max-model-len: 16384"
+                        className="relative z-10 h-full w-full resize-none bg-transparent px-2.5 py-1.5 font-mono text-[12px] leading-6 text-[#4e5969] outline-none placeholder:text-[#a8adb7]"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </Field>
+
+              {/* 环境变量 */}
+              <Field label="环境变量" alignTop>
+                <div className="space-y-4">
+                  {[
+                    {
+                      title: 'Head 环境变量',
+                      rows: headEnvs,
+                      setRows: setHeadEnvs,
+                    },
+                    {
+                      title: 'Worker 环境变量',
+                      rows: workerEnvs,
+                      setRows: setWorkerEnvs,
+                    },
+                  ].map((group) => (
+                    <div key={group.title} className="space-y-2">
+                      <div className="text-[12px] text-[#646a73]">{group.title}</div>
+                      <div className="overflow-hidden rounded-[2px]">
+                        <div className="grid grid-cols-[1fr_1fr_80px] bg-[#f4f6fa] px-3 py-2 text-[12px] text-[#4e5969]">
+                          <span>键</span>
+                          <span>值</span>
+                          <span className="text-right">操作</span>
+                        </div>
+                        {group.rows.map((row) => (
+                          <div
+                            key={row.id}
+                            className="grid grid-cols-[1fr_1fr_80px] items-center gap-2 border-b border-[#f0f1f3] px-3 py-1.5"
+                          >
+                            <input
+                              value={row.key}
+                              onChange={(e) =>
+                                group.setRows(
+                                  group.rows.map((item) =>
+                                    item.id === row.id ? { ...item, key: e.target.value } : item,
+                                  ),
+                                )
+                              }
+                              placeholder="请输入键"
+                              className={cn(INPUT, 'w-full')}
+                            />
+                            <input
+                              value={row.value}
+                              onChange={(e) =>
+                                group.setRows(
+                                  group.rows.map((item) =>
+                                    item.id === row.id ? { ...item, value: e.target.value } : item,
+                                  ),
+                                )
+                              }
+                              placeholder="请输入值"
+                              className={cn(INPUT, 'w-full')}
+                            />
+                            <div className="flex justify-end">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  group.setRows(group.rows.filter((item) => item.id !== row.id))
+                                }
+                                className="text-[12px] text-[#f53f3f] hover:underline"
+                              >
+                                删除
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          group.setRows([
+                            ...group.rows,
+                            { id: Date.now() + Math.random(), key: '', value: '' },
+                          ])
+                        }
+                        className="inline-flex items-center gap-1 text-[12px] text-[#1668ff] hover:underline"
+                      >
+                        <CirclePlus size={13} />
+                        添加变量
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </Field>
             </div>
           )}
         </Section>
@@ -1035,7 +1293,6 @@ export function CreateInferenceService({
           <Field
             label="弹性模式"
             required
-            tag={<NewTag code="F-METRIC" compact />}
             hint={
               ktLimited
                 ? 'KTransformer 暂不支持 Serverless 与指标模式，仅支持常规模式（固定副本）'
@@ -1088,26 +1345,31 @@ export function CreateInferenceService({
 
           {elastic === 'resident' && (
             <Field label="模型副本数" required>
-              <div className={cn('relative', 'w-[304px]')}>
-                <input
-                  value={replicas}
-                  onChange={(e) => setReplicas(e.target.value.replace(/[^\d]/g, ''))}
-                  className={cn(INPUT, 'w-full pr-7')}
-                />
-                <div className="absolute right-0 top-0 h-8 w-6 flex flex-col border-l border-[#d9dce3]">
-                  <button
-                    onClick={() => setReplicas(String(Number(replicas || 0) + 1))}
-                    className="flex-1 flex items-center justify-center text-[#8f959e] hover:text-[#1668ff]"
-                  >
-                    <ChevronUp size={10} />
-                  </button>
-                  <button
-                    onClick={() => setReplicas(String(Math.max(0, Number(replicas || 0) - 1)))}
-                    className="flex-1 flex items-center justify-center border-t border-[#d9dce3] text-[#8f959e] hover:text-[#1668ff]"
-                  >
-                    <ChevronDown size={10} />
-                  </button>
+              <div className="flex items-center gap-2.5">
+                <div className={cn('relative', 'w-[304px]')}>
+                  <input
+                    value={replicas}
+                    onChange={(e) => setReplicas(e.target.value.replace(/[^\d]/g, ''))}
+                    className={cn(INPUT, 'w-full pr-7')}
+                  />
+                  <div className="absolute right-0 top-0 h-8 w-6 flex flex-col border-l border-[#d9dce3]">
+                    <button
+                      type="button"
+                      onClick={() => setReplicas(String(Number(replicas || 0) + 1))}
+                      className="flex-1 flex items-center justify-center text-[#8f959e] hover:text-[#1668ff]"
+                    >
+                      <ChevronUp size={10} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setReplicas(String(Math.max(0, Number(replicas || 0) - 1)))}
+                      className="flex-1 flex items-center justify-center border-t border-[#d9dce3] text-[#8f959e] hover:text-[#1668ff]"
+                    >
+                      <ChevronDown size={10} />
+                    </button>
+                  </div>
                 </div>
+                <span className="text-[12px] text-[#646a73]">个</span>
               </div>
             </Field>
           )}
@@ -1221,7 +1483,7 @@ export function CreateInferenceService({
           {/* ---- 指标模式：与 Serverless 同构，按算力指标调整副本范围 ---- */}
           {elastic === 'metric' && (
             <>
-              <Field label="算力型号" required tag={<NewTag code="F-VENDOR" compact />}>
+              <Field label="算力型号" required>
                 {selectedModel ? (
                   <div className="flex items-center gap-2 h-8 text-[12px]">
                     <span className="inline-flex items-center rounded-[2px] border border-[#b9d4ff] bg-[#eef4ff] px-1.5 text-[11px] leading-5 text-[#1668ff]">
@@ -1342,7 +1604,6 @@ export function CreateInferenceService({
                             添加条件
                           </button>
                         )}
-                        <NewTag code="F-MULTI" />
                       </div>
 
                       {conds.length > 1 && (
@@ -1380,7 +1641,6 @@ export function CreateInferenceService({
                 <Field
                   label="指标表达式"
                   required
-                  tag={<NewTag code="F-CUSTOM" compact />}
                   hint={
                     exprError === 'empty' ? (
                       <span className="text-[#f53f3f]">请输入指标表达式</span>
@@ -1535,19 +1795,81 @@ export function CreateInferenceService({
       </div>
 
       {/* 底部操作栏 */}
-      <div className="shrink-0 h-14 border-t border-[#e5e6eb] bg-white px-6 flex items-center justify-end gap-2">
-        <button
-          onClick={onBack}
-          className="h-8 px-4 rounded-[2px] border border-[#d9dce3] bg-white text-[12px] text-[#1f2329] hover:border-[#1668ff] hover:text-[#1668ff]"
-        >
-          取消
-        </button>
-        <button
-          onClick={handleSubmit}
-          className="h-8 px-4 rounded-[2px] bg-[#1668ff] text-[12px] text-white hover:bg-[#3c7eff]"
-        >
-          {mode === 'edit' ? '确定' : '创建'}
-        </button>
+      <div className="relative shrink-0 h-14 border-t border-[#e5e6eb] bg-white px-6 flex items-center justify-end gap-5">
+        {/* 费用预估 */}
+        <div className="flex items-center gap-3 text-[12px] text-[#1f2329]">
+          <span className="font-semibold">费用</span>
+          <span className="text-[#4e5969]">
+            计算：
+            <span className="font-semibold text-[#f53f3f]">¥{formatPrice(totalPrice)}</span>
+            {priceUnit}
+          </span>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setCostDetailOpen((v) => !v)}
+              className="text-[#1668ff] hover:underline"
+            >
+              费用明细
+            </button>
+            {costDetailOpen && (
+              <>
+                <div className="fixed inset-0 z-20" onClick={() => setCostDetailOpen(false)} />
+                <div className="absolute bottom-8 right-0 z-30 w-[260px] rounded-[2px] border border-[#e5e6eb] bg-white p-3.5 text-[12px] shadow-[0_6px_20px_rgba(0,0,0,0.12)]">
+                  <div className="mb-2 flex items-center justify-between border-b border-[#f0f1f3] pb-2 font-medium text-[#1f2329]">
+                    <span>费用明细</span>
+                    <span className="text-[11px] font-normal text-[#8f959e]">
+                      {billing === 'payg' ? '按量付费' : '包年包月'}
+                    </span>
+                  </div>
+                  <div className="space-y-1.5 text-[#4e5969]">
+                    <div className="flex justify-between">
+                      <span>算力规格</span>
+                      <span className="text-[#1f2329]">
+                        {selectedSpec ? `${selectedSpec.model} · ${selectedSpec.count}` : '未选择'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>单副本单价</span>
+                      <span className="text-[#1f2329]">
+                        ¥{formatPrice(unitPrice)}
+                        {priceUnit}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>模型副本数</span>
+                      <span className="text-[#1f2329]">{activeReplicaCount} 个</span>
+                    </div>
+                    <div className="flex justify-between border-t border-[#f0f1f3] pt-2 font-medium text-[#1f2329]">
+                      <span>合计</span>
+                      <span className="text-[#f53f3f]">
+                        ¥{formatPrice(totalPrice)}
+                        {priceUnit}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onBack}
+            className="h-8 px-5 rounded-[2px] border border-[#d9dce3] bg-white text-[12px] text-[#1f2329] hover:border-[#1668ff] hover:text-[#1668ff]"
+          >
+            取 消
+          </button>
+          <button
+            type="button"
+            onClick={handleSubmit}
+            className="h-8 px-5 rounded-[2px] bg-[#1668ff] text-[12px] text-white hover:bg-[#3c7eff]"
+          >
+            {mode === 'edit' ? '确 定' : '创 建'}
+          </button>
+        </div>
       </div>
     </div>
   )

@@ -1,16 +1,19 @@
 /**
  * 算力加速平台-推理实例 - 推理实例 (按素材 1:1 还原)
- * 单入口: 统一外壳 (顶栏 + 左侧三级导航) + 推理实例列表 (内部/外部推理服务 Tab + 卡片网格 + 分页)
+ * 单入口: 统一外壳 (顶栏 + 左侧三级导航) + 推理实例列表 (内部/外部推理实例 Tab + 卡片网格 + 分页)
  * 外壳复用 src/lib/platform-shell，导航层级与设计素材一致：模型服务 → 推理服务 → 推理实例
  */
 import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Info, Pencil, Play, Plus, Search, Settings, Square, Trash2, X } from 'lucide-react'
+import { Building2, Check, CirclePlus, Copy, Cpu, Info, Link2, Pencil, Play, RefreshCw, Search, Square, SquarePen, Trash2, X } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
-import { AppShell, StatusBadge } from './_shared'
+import { AnthropicIcon, AppShell, OpenAiIcon, StatusBadge } from './_shared'
 import { DocPanel, DocProvider, FEATURES, NewTag } from './feature-tags'
 import { CreateInferenceService } from './CreateInferenceService'
+import { CreateExternalService } from './CreateExternalService'
+import type { ExternalServicePayload } from './CreateExternalService'
 import { ServiceDetail } from './ServiceDetail'
+import { ExternalServiceDetail } from './ExternalServiceDetail'
 import type { DetailService } from './ServiceDetail'
 import { cn } from '@/lib/utils'
 
@@ -210,7 +213,7 @@ interface Field {
 
 function fieldsOf(s: InferenceService): Field[] {
   return [
-    { label: '服务ID', value: s.servingId },
+    { label: '实例ID', value: s.servingId },
     {
       label: '容器副本',
       value: (
@@ -279,8 +282,21 @@ function toDetail(svc: InferenceService, elasticOverride?: ElasticDetail): Detai
     status: svc.status,
     servingId: svc.servingId,
     framework: svc.framework,
+    scene: svc.id === 'svc-5' ? '边缘部署' : '中心部署',
     deployMode: svc.deployMode,
     tensorParallel: svc.deployMode === '分布式并行' ? '2' : '1',
+    parallel: {
+      tp: svc.deployMode === '分布式并行' ? '2' : '1',
+      pp: svc.deployMode === '分布式并行' ? '1' : '-',
+      dp: svc.deployMode === '分布式并行' ? '1' : '-',
+      ep: false,
+    },
+    billing: svc.id === 'svc-2' || svc.id === 'svc-4' ? '包年包月' : '按量付费',
+    unitPrice: isVgpu ? 6.2 : isDual ? 33.6 : 16.8,
+    sharedMemory: { percent: '25', gi: isDual ? '50.00' : '2.00' },
+    configYaml: 'max-model-len: 16384\nserved-model-name: ' + svc.model.replace(/^官方\s*/, ''),
+    headEnvs: [{ key: 'VLLM_USE_V1', value: '1' }],
+    workerEnvs: svc.deployMode === '分布式并行' ? [{ key: 'NCCL_DEBUG', value: 'INFO' }] : [],
     elasticMode: '常规模式',
     modelReplicas: svc.modelReplicas,
     priority: svc.priority,
@@ -304,8 +320,183 @@ function toDetail(svc: InferenceService, elasticOverride?: ElasticDetail): Detai
       disk: '30 Gi',
       oversub: isVgpu ? '开启虚拟显存' : '未开启',
       net: svc.network,
+      price: isVgpu ? 6.2 : isDual ? 33.6 : 16.8,
     },
   }
+}
+
+interface ExternalInferenceService extends ExternalServicePayload {
+  id: string
+  status: Status
+}
+
+const EXTERNAL_SERVICES: ExternalInferenceService[] = [
+  {
+    id: 'ext-1',
+    name: 'ddsad',
+    status: 'running',
+    vendor: '-',
+    model: 'sda',
+    endpoint: 'https://test.com/v1/responses',
+    openaiEndpoint: 'https://test.com/v1/responses',
+  },
+  {
+    id: 'ext-2',
+    name: 'gtai-72b',
+    status: 'running',
+    vendor: '-',
+    model: 'Qwen2.5-72B-Instruct',
+    endpoint: 'https://gtai-api.10.102.78.254.nip.io/v1/chat/completions',
+    openaiEndpoint: 'https://gtai-api.10.102.78.254.nip.io/v1/chat/completions',
+  },
+  {
+    id: 'ext-3',
+    name: 'deepseek-test',
+    status: 'running',
+    vendor: 'DeepSeek',
+    model: 'deepseek-v3-pro',
+    endpoint: 'https://api.deepseek.com/chat/completions',
+    openaiEndpoint: 'https://api.deepseek.com/chat/completions',
+    anthropicEndpoint: 'https://api.deepseek.com/anthropic/v1/messages',
+  },
+]
+
+/** 外部推理实例卡片（支持 OpenAI / Anthropic 单协议与双协议展示） */
+function ExternalServiceCard({
+  svc,
+  onOpen,
+  onEdit,
+  onDelete,
+}: {
+  svc: ExternalInferenceService
+  onOpen: () => void
+  onEdit: () => void
+  onDelete: () => void
+}) {
+  const [copiedProto, setCopiedProto] = useState<string | null>(null)
+  const endpoints: { protocol: 'OpenAI' | 'Anthropic'; url: string }[] = []
+  if (svc.openaiEndpoint) endpoints.push({ protocol: 'OpenAI', url: svc.openaiEndpoint })
+  if (svc.anthropicEndpoint) endpoints.push({ protocol: 'Anthropic', url: svc.anthropicEndpoint })
+  if (endpoints.length === 0 && svc.endpoint) {
+    endpoints.push({ protocol: 'OpenAI', url: svc.endpoint })
+  }
+
+  return (
+    <div
+      onClick={onOpen}
+      className="flex cursor-pointer flex-col rounded-[4px] border border-[#ebeef5] bg-white px-4 pb-3.5 pt-4 shadow-[0_2px_8px_rgba(0,0,0,0.06)] transition-shadow hover:border-[#1668ff] hover:shadow-[0_4px_14px_rgba(0,0,0,0.10)]"
+    >
+      {/* 卡片头：名称 + 运行中绿色胶囊 */}
+      <div className="flex items-center justify-between gap-2">
+        <span className="truncate text-[14px] font-medium text-[#1f2329]" title={svc.name}>
+          {svc.name}
+        </span>
+        <span
+          className={cn(
+            'shrink-0 rounded-[2px] px-2 py-0.5 text-[11px] leading-4 text-white',
+            svc.status === 'running' ? 'bg-[#52c41a]' : 'bg-[#8f959e]',
+          )}
+        >
+          {svc.status === 'running' ? '运行中' : '已停止'}
+        </span>
+      </div>
+
+      {/* 三行字段：模型厂商 / 模型 / 访问地址 */}
+      <div className="mt-3 space-y-2 text-[12px] leading-5">
+        <div className="flex items-center gap-1.5">
+          <span className="flex w-[68px] shrink-0 items-center gap-1.5 text-[#8f959e]">
+            <Building2 size={12} className="shrink-0 text-[#8f959e]" />
+            模型厂商
+          </span>
+          <span className="min-w-0 truncate text-[#1f2329]">{svc.vendor || '-'}</span>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <span className="flex w-[68px] shrink-0 items-center gap-1.5 text-[#8f959e]">
+            <Cpu size={12} className="shrink-0 text-[#8f959e]" />
+            模型
+          </span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="shrink-0 rounded-[2px] bg-[#eef4ff] px-1.5 py-0.5 text-[11px] leading-none text-[#1668ff]">
+              外部
+            </span>
+            <span className="truncate text-[#1f2329]" title={svc.model}>
+              {svc.model}
+            </span>
+          </span>
+        </div>
+
+        <div className="flex items-start gap-1.5">
+          <span className="flex w-[68px] shrink-0 items-center gap-1.5 text-[#8f959e]">
+            <Link2 size={12} className="shrink-0 text-[#8f959e]" />
+            访问地址
+          </span>
+          <div className="min-w-0 flex-1 space-y-1">
+            {endpoints.map((ep) => (
+              <div key={ep.protocol} className="group flex min-w-0 items-center gap-1.5">
+                <span
+                  title={`${ep.protocol} 协议`}
+                  className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[3px] border border-[#e5e6eb] bg-[#f5f6f8] text-[#646a73]"
+                >
+                  {ep.protocol === 'OpenAI' ? (
+                    <OpenAiIcon size={11} />
+                  ) : (
+                    <AnthropicIcon size={10} />
+                  )}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-[#1f2329]" title={`${ep.protocol}: ${ep.url}`}>
+                  {ep.url}
+                </span>
+                <button
+                  type="button"
+                  title={`复制 ${ep.protocol} 地址`}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    void navigator.clipboard?.writeText(ep.url)
+                    setCopiedProto(ep.protocol)
+                    window.setTimeout(() => setCopiedProto(null), 1500)
+                  }}
+                  className="shrink-0 opacity-0 transition-opacity group-hover:opacity-100 text-[#8f959e] hover:text-[#1668ff]"
+                >
+                  {copiedProto === ep.protocol ? (
+                    <Check size={12} className="text-[#52c41a]" />
+                  ) : (
+                    <Copy size={12} />
+                  )}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* 右下角操作：编辑 / 删除 */}
+      <div className="mt-auto flex items-center justify-end gap-4 pt-4 text-[12px] text-[#4e5969]">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation()
+            onEdit()
+          }}
+          className="inline-flex items-center gap-1 transition-colors hover:text-[#1668ff]"
+        >
+          <SquarePen size={12} />
+          编辑
+        </button>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation()
+            onDelete()
+          }}
+          className="inline-flex items-center gap-1 transition-colors hover:text-[#f53f3f]"
+        >
+          <Trash2 size={12} />
+          删除
+        </button>
+      </div>
+    </div>
+  )
 }
 
 /** 单张服务卡片 */
@@ -349,11 +540,6 @@ function ServiceCard({
             <span className="text-[12px] text-[#8f959e] whitespace-nowrap shrink-0">
               {f.label}:
             </span>
-            {f.label === '弹性模式' && (
-              <span className="absolute right-0 top-[3px]">
-                <NewTag code="F-CARD" compact />
-              </span>
-            )}
             {f.info && <Info size={11} className="mt-[3px] shrink-0 text-[#8f959e]" />}
             <span className="text-[12px] text-[#1f2329] truncate">{f.value}</span>
           </div>
@@ -396,11 +582,13 @@ function ServiceCard({
 
 /** 删除确认弹窗 */
 function DeleteDialog({
-  svc,
+  label,
+  titleText,
   onCancel,
   onConfirm,
 }: {
-  svc: InferenceService
+  label: string
+  titleText: string
   onCancel: () => void
   onConfirm: () => void
 }) {
@@ -420,7 +608,7 @@ function DeleteDialog({
             !
           </span>
           <p className="text-[14px] leading-6 text-[#1f2329]">
-            是否确定删除内部推理服务 <span className="text-[#1668ff]">{svc.name}({svc.servingId})</span>？
+            是否确定删除{titleText} <span className="text-[#1668ff]">{label}</span>？
           </p>
         </div>
 
@@ -486,22 +674,54 @@ export default function InferenceServicePage({ __showFeat = false }: { __showFea
 function PageBody() {
   const [searchParams] = useSearchParams()
   const initialView = searchParams.get('view')
-  const [view, setView] = useState<'list' | 'create' | 'detail' | 'edit'>(
-    initialView === 'create' ? 'create' : initialView === 'detail' ? 'detail' : initialView === 'edit' ? 'edit' : 'list',
+  const [view, setView] = useState<
+    'list' | 'create' | 'detail' | 'edit' | 'create-external' | 'edit-external' | 'detail-external'
+  >(
+    initialView === 'create'
+      ? 'create'
+      : initialView === 'create-external'
+        ? 'create-external'
+        : initialView === 'detail-external'
+          ? 'detail-external'
+          : initialView === 'detail'
+            ? 'detail'
+            : initialView === 'edit'
+              ? 'edit'
+              : 'list',
   )
   const [services, setServices] = useState<InferenceService[]>(SERVICES)
+  const [externalServices, setExternalServices] = useState<ExternalInferenceService[]>(EXTERNAL_SERVICES)
   const [elastics, setElastics] = useState<Record<string, ElasticDetail>>(ELASTIC_OF)
   const [selectedId, setSelectedId] = useState(searchParams.get('id') ?? SERVICES[0].id)
-  const [tab, setTab] = useState<TabKey>('internal')
+  const [editingExternalId, setEditingExternalId] = useState<string | null>(null)
+  const [externalEditFrom, setExternalEditFrom] = useState<'list' | 'detail-external'>('list')
+  const [selectedExternalId, setSelectedExternalId] = useState(
+    searchParams.get('id') ?? EXTERNAL_SERVICES[0].id,
+  )
+  const [tab, setTab] = useState<TabKey>(searchParams.get('tab') === 'external' ? 'external' : 'internal')
   const [keyword, setKeyword] = useState('')
   const [editFrom, setEditFrom] = useState<'list' | 'detail'>('list')
   const [deleteTarget, setDeleteTarget] = useState<InferenceService | null>(null)
+  const [deleteExternalTarget, setDeleteExternalTarget] = useState<ExternalInferenceService | null>(null)
 
   const list = useMemo(() => {
-    if (tab === 'external') return []
     const kw = keyword.trim().toLowerCase()
     return kw ? services.filter((s) => s.name.toLowerCase().includes(kw)) : services
-  }, [tab, keyword, services])
+  }, [keyword, services])
+
+  const externalList = useMemo(() => {
+    const kw = keyword.trim().toLowerCase()
+    return kw
+      ? externalServices.filter(
+          (s) =>
+            s.name.toLowerCase().includes(kw) ||
+            s.model.toLowerCase().includes(kw) ||
+            s.endpoint.toLowerCase().includes(kw) ||
+            (s.openaiEndpoint?.toLowerCase().includes(kw) ?? false) ||
+            (s.anthropicEndpoint?.toLowerCase().includes(kw) ?? false),
+        )
+      : externalServices
+  }, [keyword, externalServices])
 
   if (view === 'detail') {
     const selected = services.find((s) => s.id === selectedId) ?? services[0]
@@ -520,6 +740,33 @@ function PageBody() {
               searchParams.get('tab') ?? ''
             ]
           }
+        />
+      </AppShell>
+    )
+  }
+
+  if (view === 'detail-external') {
+    const selected =
+      externalServices.find((s) => s.id === selectedExternalId) ?? externalServices[0]
+    if (!selected) return <AppShell>{null}</AppShell>
+    return (
+      <AppShell>
+        <ExternalServiceDetail
+          svc={selected}
+          onBack={() => {
+            setTab('external')
+            setView('list')
+          }}
+          onEdit={() => {
+            setEditingExternalId(selected.id)
+            setExternalEditFrom('detail-external')
+            setView('edit-external')
+          }}
+          onDelete={() => {
+            setTab('external')
+            setView('list')
+            setDeleteExternalTarget(selected)
+          }}
         />
       </AppShell>
     )
@@ -557,6 +804,52 @@ function PageBody() {
             ])
             setElastics((prev) => ({ ...prev, [id]: p.elastic }))
             setView('list')
+          }}
+        />
+      </AppShell>
+    )
+  }
+
+  if (view === 'create-external') {
+    return (
+      <AppShell>
+        <CreateExternalService
+          mode="create"
+          onBack={() => {
+            setTab('external')
+            setView('list')
+          }}
+          onSubmit={(payload) => {
+            setExternalServices((prev) => [
+              ...prev,
+              { id: `ext-${Date.now()}`, status: 'running', ...payload },
+            ])
+            setTab('external')
+            setView('list')
+          }}
+        />
+      </AppShell>
+    )
+  }
+
+  if (view === 'edit-external') {
+    const target = externalServices.find((s) => s.id === editingExternalId) ?? externalServices[0]
+    if (!target) return <AppShell>{null}</AppShell>
+    return (
+      <AppShell>
+        <CreateExternalService
+          mode="edit"
+          initial={target}
+          onBack={() => {
+            setTab('external')
+            setView(externalEditFrom)
+          }}
+          onSubmit={(payload) => {
+            setExternalServices((prev) =>
+              prev.map((it) => (it.id === target.id ? { ...it, ...payload } : it)),
+            )
+            setTab('external')
+            setView(externalEditFrom)
           }}
         />
       </AppShell>
@@ -606,7 +899,7 @@ function PageBody() {
       <div className="shrink-0 px-4 pt-3">
         <div className="flex items-center gap-2">
           <h1 className="text-[16px] font-medium text-[#1f2329] leading-6">推理实例</h1>
-          <NewTag code="F-NAV" />
+          <NewTag code="F-TERM" />
         </div>
         <p className="mt-1 text-[12px] text-[#8f959e]">
           支持从模型广场部署官方内置模型和用户上传模型，并支持远程拉取开源社区模型部署。
@@ -618,8 +911,8 @@ function PageBody() {
         {/* Tab 条 */}
         <div className="shrink-0 h-9 flex items-stretch bg-[#f4f4f5] border-b border-[#e5e6eb]">
           {([
-            { key: 'internal', label: '内部推理服务' },
-            { key: 'external', label: '外部推理服务' },
+            { key: 'internal', label: '内部推理实例' },
+            { key: 'external', label: '外部推理实例' },
           ] as const).map((t) => (
             <button
               key={t.key}
@@ -639,59 +932,94 @@ function PageBody() {
         {/* 工具栏 */}
         <div className="shrink-0 px-4 py-3 flex items-center gap-2">
         <button
-          onClick={() => setView('create')}
-          className="h-7 px-2.5 rounded-[2px] bg-[#1668ff] text-white text-[12px] flex items-center gap-1 hover:bg-[#3c7eff]"
+          type="button"
+          onClick={() => setView(tab === 'external' ? 'create-external' : 'create')}
+          className="h-8 px-3 rounded-[2px] bg-[#1668ff] text-white text-[12px] flex items-center gap-1.5 hover:bg-[#3c7eff]"
         >
-          <Plus size={14} />
+          <CirclePlus size={14} />
           创建
         </button>
+        {tab === 'external' && <NewTag code="F-EXTERNAL" compact />}
 
         <div className="ml-auto flex items-center gap-2">
-          <div className="flex items-center h-8 rounded-[2px] border border-[#d9dce3] bg-white overflow-hidden">
+          <div className="flex items-center h-8 rounded-[2px] border border-[#d9dce3] bg-white overflow-hidden focus-within:border-[#1668ff]">
             <input
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
               placeholder="输入名称搜索"
               className="w-[168px] px-2.5 text-[12px] text-[#1f2329] outline-none placeholder:text-[#8f959e]"
             />
-            <button className="h-full px-2.5 border-l border-[#d9dce3] text-[#646a73] hover:text-[#1668ff]">
+            <button
+              type="button"
+              aria-label="搜索"
+              className="h-full px-2.5 bg-[#f5f7fa] border-l border-[#d9dce3] text-[#646a73] hover:text-[#1668ff]"
+            >
               <Search size={14} />
             </button>
           </div>
-          <button className="h-8 w-8 rounded-[2px] border border-[#d9dce3] flex items-center justify-center text-[#646a73] hover:text-[#1668ff] hover:border-[#1668ff]">
-            <Settings size={14} />
+          <button
+            type="button"
+            aria-label="刷新"
+            title="刷新"
+            onClick={() => setKeyword('')}
+            className="h-8 w-8 rounded-[2px] border border-[#d9dce3] bg-white flex items-center justify-center text-[#646a73] hover:text-[#1668ff] hover:border-[#1668ff]"
+          >
+            <RefreshCw size={13} />
           </button>
         </div>
       </div>
 
         {/* 卡片网格 */}
-        <div className="flex-1 overflow-y-auto px-4 pt-3 pb-2">
-        {list.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-            {list.map((svc) => (
-              <ServiceCard
+        <div className="flex-1 overflow-y-auto px-4 pt-2 pb-2">
+        {tab === 'internal' ? (
+          list.length > 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+              {list.map((svc) => (
+                <ServiceCard
+                  key={svc.id}
+                  svc={svc}
+                  onOpen={() => {
+                    setSelectedId(svc.id)
+                    setView('detail')
+                  }}
+                  onEdit={() => {
+                    setSelectedId(svc.id)
+                    setEditFrom('list')
+                    setView('edit')
+                  }}
+                  onToggle={() =>
+                    setServices((prev) =>
+                      prev.map((it) => {
+                        if (it.id !== svc.id) return it
+                        if (it.status === 'running') return { ...it, status: 'off', replicas: '0/0' }
+                        const min = elastics[it.id]?.minReplicas ?? elastics[it.id]?.replicas ?? '1'
+                        return { ...it, status: 'running', replicas: `${min}/${min}` }
+                      }),
+                    )
+                  }
+                  onDelete={() => setDeleteTarget(svc)}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="py-16 text-center text-[12px] text-[#8f959e]">暂无数据</div>
+          )
+        ) : externalList.length > 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4">
+            {externalList.map((svc) => (
+              <ExternalServiceCard
                 key={svc.id}
                 svc={svc}
                 onOpen={() => {
-                  setSelectedId(svc.id)
-                  setView('detail')
+                  setSelectedExternalId(svc.id)
+                  setView('detail-external')
                 }}
                 onEdit={() => {
-                  setSelectedId(svc.id)
-                  setEditFrom('list')
-                  setView('edit')
+                  setEditingExternalId(svc.id)
+                  setExternalEditFrom('list')
+                  setView('edit-external')
                 }}
-                onToggle={() =>
-                  setServices((prev) =>
-                    prev.map((it) => {
-                      if (it.id !== svc.id) return it
-                      if (it.status === 'running') return { ...it, status: 'off', replicas: '0/0' }
-                      const min = elastics[it.id]?.minReplicas ?? elastics[it.id]?.replicas ?? '1'
-                      return { ...it, status: 'running', replicas: `${min}/${min}` }
-                    }),
-                  )
-                }
-                onDelete={() => setDeleteTarget(svc)}
+                onDelete={() => setDeleteExternalTarget(svc)}
               />
             ))}
           </div>
@@ -702,12 +1030,13 @@ function PageBody() {
 
         {/* 分页 */}
         <div className="shrink-0 h-12 px-4 border-t border-[#f0f1f3] flex items-center justify-end">
-          <Pagination total={list.length} />
+          <Pagination total={tab === 'internal' ? list.length : externalList.length} />
         </div>
 
         {deleteTarget && (
           <DeleteDialog
-            svc={deleteTarget}
+            titleText="内部推理实例"
+            label={`${deleteTarget.name}(${deleteTarget.servingId})`}
             onCancel={() => setDeleteTarget(null)}
             onConfirm={() => {
               const id = deleteTarget.id
@@ -718,6 +1047,19 @@ function PageBody() {
                 return next
               })
               setDeleteTarget(null)
+            }}
+          />
+        )}
+
+        {deleteExternalTarget && (
+          <DeleteDialog
+            titleText="外部推理实例"
+            label={deleteExternalTarget.name}
+            onCancel={() => setDeleteExternalTarget(null)}
+            onConfirm={() => {
+              const id = deleteExternalTarget.id
+              setExternalServices((prev) => prev.filter((it) => it.id !== id))
+              setDeleteExternalTarget(null)
             }}
           />
         )}
