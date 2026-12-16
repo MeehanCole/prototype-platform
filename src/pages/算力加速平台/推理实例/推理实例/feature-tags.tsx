@@ -13,28 +13,26 @@ export { DocPanel, DocProvider, NewTag } from '@/lib/feature-tags/core'
 export const FEATURES: Record<string, FeatureDoc> = {
   'F-EXTERNAL': {
     type: '新增',
-    title: '外部推理实例支持 OpenAI / Anthropic 双协议访问地址配置',
+    title: '新增外部推理实例的创建、编辑与卡片展示',
     changes: [
-      '「外部推理实例」Tab 还原卡片列表（模型厂商 / 外部模型标签 / 访问地址 / 编辑与删除），访问地址前以中性灰品牌图标区分 OpenAI 与 Anthropic 并支持悬浮一键复制',
+      '「外部推理实例」Tab 还原卡片列表（模型厂商 / 外部模型标签 / 访问地址 / 编辑与删除），访问地址恢复为单行完整 URL + 悬浮一键复制',
       '「创建/编辑外部推理实例」独立子页面支持基本信息与模型信息全量配置',
-      '访问地址支持 OpenAI 与 Anthropic 两类协议胶囊按需启停（至少保留一项），启用后展示对应全宽完整 URL 输入框',
-      '示例数据访问地址补全为完整接口路径，OpenAI 使用 /v1/responses 形式',
+      '访问地址保持单个输入框：填写模型服务的完整访问 URL',
+      '示例数据访问地址补全为完整接口路径（如 /v1/responses）',
     ],
-    rules: [
-      { rule: '至少启用一种接口协议', message: '仅剩一个已启用协议时不可取消勾选；已启用协议的完整访问地址为必填项' },
-    ],
+    rules: [{ rule: '访问地址必填', message: '请输入访问地址' }],
     prdRef: 'PRD 4.5',
-    doc: '外部推理实例支持同时或单独配置 OpenAI（完整 URL，如 /v1/chat/completions、/v1/responses）与 Anthropic（/v1/messages）完整访问地址，便于网关按协议透传转发。',
+    doc: '外部推理实例通过单个「访问地址」字段配置模型服务的完整 URL；列表卡片与详情页均按单行完整 URL 展示，并支持悬浮一键复制。',
   },
 
   'F-EXTERNAL-DETAIL': {
     type: '新增',
-    title: '新增外部推理实例详情页，访问地址按 OpenAI / Anthropic 协议分行展示',
+    title: '新增外部推理实例详情页，卡片可点击进入',
     changes: [
       '外部推理实例卡片可点击进入详情（此前卡片无点击行为）',
       '概要卡片：实例名称 / 状态 / 实例描述 / 更新时间 / 编辑·删除·刷新',
       '「模型信息」Tab 按标签-值行还原：模型厂商、访问地址、模型类型、模型名称、模型介绍、访问凭证、模型标签、上下文长度、模型参数',
-      '访问地址一行按已配置协议展开，OpenAI / Anthropic 各展示完整 URL，支持悬浮一键复制',
+      '访问地址为单行完整 URL，支持悬浮一键复制',
       '访问凭证默认掩码，提供复制与显示/隐藏切换',
     ],
     prdRef: 'PRD 4.6',

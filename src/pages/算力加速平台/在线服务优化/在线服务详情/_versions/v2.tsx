@@ -31,8 +31,8 @@ function EmptyIllustration() {
   )
 }
 
-const OPENAI_BASE_URL = 'http://kgateway.10.4.13.17.nip.io/uat/openai/v1'
-const ANTHROPIC_BASE_URL = 'http://kgateway.10.4.13.17.nip.io/uat/anthropic'
+const OPENAI_BASE_URL = 'http://kgateway.10.4.13.17.nip.io/uat/v1'
+const ANTHROPIC_BASE_URL = 'http://kgateway.10.4.13.17.nip.io/uat'
 
 type DocCategory = 'responses' | 'chat' | 'messages'
 type DocLang = 'curl' | 'python'
@@ -141,7 +141,7 @@ function buildApiDocLines(
     'from anthropic import Anthropic',
     '',
     'client = Anthropic(',
-    '    api_key="YOUR_API_KEY",',
+    '    auth_token="YOUR_API_KEY",',
     `    base_url="${ANTHROPIC_BASE_URL}",`,
     ')',
     '',
@@ -715,11 +715,7 @@ export default function Page({ __showFeat = true }: { __showFeat?: boolean }) {
                     >
                       API Key 管理页面
                     </a>{' '}
-                    创建密钥并完成当前在线服务的「服务绑定」，调用时将下方代码中的{' '}
-                    <code className="rounded bg-[#f2f3f5] px-[6px] py-[1px] font-mono text-[12.5px] text-[#1f2329]">
-                      YOUR_API_KEY
-                    </code>{' '}
-                    替换为实际密钥。
+                    创建密钥，并在该密钥操作栏的「服务绑定」中关联当前服务；调用时将下方代码中的API Key替换为实际密钥。
                   </p>
 
                   {/* 步骤 2：调用示例（双协议 + curl/python 一键复制） */}

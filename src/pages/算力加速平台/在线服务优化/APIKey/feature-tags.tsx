@@ -47,23 +47,11 @@ export const FEATURES: Record<string, FeatureDoc> = {
     ],
   },
   'F-05': {
-    type: '新增',
-    title: '补充页面描述并常驻「OpenAI / Anthropic」双协议 Base URL',
+    type: '变更',
+    title: '补充页面描述并常驻「官方 / 私有」两个 Base URL',
     changes: [
-      '「API Key 管理」标题下方新增页面描述，统一说明密钥管理及双协议 Base URL 的适用范围（与「在线服务」「模型体验」页头风格一致）',
-      '工具栏与密钥表格之间直接并列展示 OpenAI 与 Anthropic 两个 Base URL 框（去掉独立小标题行，界面更紧凑），配官方品牌图标与右侧纯图标一键复制',
-      'OpenAI 体系（必须带 /v1）：官方默认 Base URL 是 https://api.openai.com/v1，SDK / Agent（OpenAI SDK、Cursor、Codex、Dify 等）只会往后拼 /chat/completions 或 /responses（不会拼 /v1），所以展示 http://kgateway.10.4.13.17.nip.io/uat/openai/v1 ✅',
-      'Anthropic 体系（不能带 /v1）：官方默认 Base URL 是 https://api.anthropic.com（本身不带 /v1），Anthropic SDK 和 Claude Code（ANTHROPIC_BASE_URL）会自动往后拼 /v1/messages（自带 /v1），所以展示 http://kgateway.10.4.13.17.nip.io/uat/anthropic ✅（若带 /v1 会拼成 .../anthropic/v1/v1/messages 导致 404）',
-    ],
-    rules: [
-      {
-        rule: 'OpenAI 网关路由映射（/uat/openai/v1/*）',
-        message: '转发至后端 /v1/*，同一 Base URL 同时兼容 /chat/completions 与 /responses 接口',
-      },
-      {
-        rule: 'Anthropic 网关路由映射（/uat/anthropic/*）',
-        message: '转发至后端 /*（客户端请求自带 /v1/messages），展示地址禁止携带 /v1',
-      },
+      '「API Key 管理」标题下方新增页面描述，说明密钥管理职责及官方 / 私有两类服务的全局接入地址（与「在线服务」「模型体验」页头风格一致）',
+      '工具栏与密钥表格之间左右并列展示两个 Base URL 框：官方 http://kgateway.10.4.13.17.nip.io/uat，私有 http://kgateway.10.4.12.17.nip.io/c/uat；每个框内以浅色胶囊标识「官方 / 私有」，右侧纯图标一键复制',
     ],
     prdRef: 'FR-10',
     doc: pick(prdRaw, '**FR-10 顶部页面描述与全局 Base URL 栏**'),

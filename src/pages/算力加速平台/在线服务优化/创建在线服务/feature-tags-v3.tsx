@@ -86,10 +86,11 @@ export const FEATURES: Record<string, FeatureDoc> = {
   },
   'F-07': {
     type: '变更',
-    title: '「模型调用示例代码」升级为三分类可编辑代码框（curl / python 独立可改）',
+    title: '「模型调用示例代码」升级为必填项，支持手动添加 1～3 种示例并可微调',
     changes: [
-      '移除冗余的 Linux/MacOS、CMD、PowerShell 环境切换，统一采用与详情页【API 文档】一致的 Responses / Chat Completions / Messages 平铺三分类切换',
-      '代码框为带行号的可编辑编辑器：每个分类下的 curl 与 python 示例代码均可独立编辑并保留自定义内容，修改后支持一键「恢复默认」与复制；未手动修改前 model 字段随「调用模型名」实时联动',
+      '升级为必填字段（* 模型调用示例代码），新建时默认为空（0 个），通过「+ 添加示例」按需添加 Chat Completions / Responses / Messages（1～3 种），已添加胶囊支持点 × 移除；0 个时展示空状态引导并拦截提交校验',
+      '移除冗余的 Linux/MacOS、CMD、PowerShell 环境切换；每种示例添加后自动预填 curl 与 python 两套代码（无需手写两份），支持在带行号的代码框中按需微调、「恢复默认」与一键复制',
+      '地址使用模板变量 {{.AccessURL}}（OpenAI 为 {{.AccessURL}}/v1，Anthropic 为 {{.AccessURL}}），Messages 统一使用 Authorization: Bearer（Python SDK 采用 auth_token），model 字段联动「调用模型名」',
     ],
     prdRef: 'FR-7',
     doc: pick(prdRaw, '**FR-7 模型调用示例代码对齐三分类可编辑新设计**'),

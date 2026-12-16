@@ -5,7 +5,6 @@
 import { useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { ArrowLeft, Check, ChevronDown, Eye, EyeOff, Plus, X } from 'lucide-react'
-import { AnthropicIcon, OpenAiIcon } from './_shared'
 import { cn } from '@/lib/utils'
 
 const LABEL_W = 'w-[88px]'
@@ -38,8 +37,9 @@ export interface ExternalServicePayload {
   name: string
   description?: string
   vendor: string
-  /** 主展示地址（兼容旧字段，优先取 OpenAI 或 Anthropic） */
+  /** 外部推理实例访问地址 */
   endpoint: string
+  /** 兼容旧数据字段：当前推理实例页不再配置或展示协议地址 */
   openaiEndpoint?: string
   anthropicEndpoint?: string
   modelType?: string
@@ -164,14 +164,7 @@ export function CreateExternalService({
   const [vendorInput, setVendorInput] = useState('')
   const [vendors, setVendors] = useState<string[]>(DEFAULT_VENDORS)
 
-  const initOpenai = initial?.openaiEndpoint ?? (initial?.anthropicEndpoint ? '' : initial?.endpoint ?? '')
-  const initAnthropic = initial?.anthropicEndpoint ?? ''
-  const [enableOpenai, setEnableOpenai] = useState(
-    initial ? Boolean(initOpenai) || !initAnthropic : true,
-  )
-  const [enableAnthropic, setEnableAnthropic] = useState(Boolean(initAnthropic))
-  const [openaiEndpoint, setOpenaiEndpoint] = useState(initOpenai)
-  const [anthropicEndpoint, setAnthropicEndpoint] = useState(initAnthropic)
+  const [endpoint, setEndpoint] = useState(initial?.endpoint ?? '')
   const [modelType, setModelType] = useState(initial?.modelType ?? '')
   const [modelTypeOpen, setModelTypeOpen] = useState(false)
 
@@ -219,16 +212,7 @@ export function CreateExternalService({
     const nextErr: Record<string, string> = {}
     if (!name.trim()) nextErr.name = '请输入实例名称'
     if (!vendor.trim()) nextErr.vendor = '请选择或输入模型厂商'
-    if (!enableOpenai && !enableAnthropic) {
-      nextErr.endpoint = '请至少启用并配置一种协议的访问地址'
-    } else {
-      if (enableOpenai && !openaiEndpoint.trim()) {
-        nextErr.openaiEndpoint = '请输入 OpenAI 协议访问地址'
-      }
-      if (enableAnthropic && !anthropicEndpoint.trim()) {
-        nextErr.anthropicEndpoint = '请输入 Anthropic 协议访问地址'
-      }
-    }
+    if (!endpoint.trim()) nextErr.endpoint = '请输入访问地址'
     if (!modelType.trim()) nextErr.modelType = '请选择模型类型'
     if (!model.trim()) nextErr.model = '请输入模型名称'
     if (!modelIntro.trim()) nextErr.modelIntro = '请输入模型介绍'
@@ -238,16 +222,11 @@ export function CreateExternalService({
       return
     }
 
-    const nextOpenai = enableOpenai ? openaiEndpoint.trim() : undefined
-    const nextAnthropic = enableAnthropic ? anthropicEndpoint.trim() : undefined
-
     onSubmit({
       name: name.trim(),
       description: description.trim() || undefined,
       vendor: vendor.trim() || '-',
-      endpoint: nextOpenai ?? nextAnthropic ?? '',
-      openaiEndpoint: nextOpenai,
-      anthropicEndpoint: nextAnthropic,
+      endpoint: endpoint.trim(),
       modelType,
       model: model.trim(),
       modelIntro: modelIntro.trim(),
@@ -390,131 +369,26 @@ export function CreateExternalService({
             </div>
           </Field>
 
-          {/* 访问地址：仅保留 OpenAI 与 Anthropic 两类协议胶囊开关 */}
+          {/* 访问地址：单个完整 URL 输入框（与外部推理实例列表 / 详情展示一致） */}
           <Field
             label="访问地址"
             required
-            alignTop
-            tip="填写模型服务的完整访问 URL，如 OpenAI 的 /v1/chat/completions、/v1/responses 或 Anthropic 的 /v1/messages"
+            tip="填写模型服务的完整访问 URL"
             error={errors.endpoint}
           >
-            <div className={cn('space-y-2', FIELD_W)}>
-              <div className="flex h-8 items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (enableOpenai && !enableAnthropic) return
-                    setEnableOpenai(!enableOpenai)
-                    clearError('endpoint')
-                    clearError('openaiEndpoint')
-                  }}
-                  title={enableOpenai && !enableAnthropic ? '至少保留一种接口协议' : '点击启用/关闭 OpenAI 协议'}
-                  className={cn(
-                    'inline-flex h-7 items-center gap-1.5 rounded-full border px-3 text-[12px] transition-all',
-                    enableOpenai
-                      ? 'border-[#1668ff] bg-[#f2f7ff] font-medium text-[#1f2329]'
-                      : 'border-dashed border-[#d0d5dd] bg-white text-[#8f959e] hover:border-[#8f959e] hover:text-[#4e5969]',
-                    enableOpenai && !enableAnthropic && 'cursor-not-allowed',
-                  )}
-                >
-                  <OpenAiIcon size={13} className={enableOpenai ? 'text-[#4e5969]' : 'text-[#a8adb7]'} />
-                  <span>OpenAI</span>
-                  {enableOpenai ? (
-                    <Check size={12} strokeWidth={2.5} className="text-[#1668ff]" />
-                  ) : (
-                    <Plus size={12} className="text-[#a8adb7]" />
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (enableAnthropic && !enableOpenai) return
-                    setEnableAnthropic(!enableAnthropic)
-                    clearError('endpoint')
-                    clearError('anthropicEndpoint')
-                  }}
-                  title={enableAnthropic && !enableOpenai ? '至少保留一种接口协议' : '点击启用/关闭 Anthropic 协议'}
-                  className={cn(
-                    'inline-flex h-7 items-center gap-1.5 rounded-full border px-3 text-[12px] transition-all',
-                    enableAnthropic
-                      ? 'border-[#1668ff] bg-[#f2f7ff] font-medium text-[#1f2329]'
-                      : 'border-dashed border-[#d0d5dd] bg-white text-[#8f959e] hover:border-[#8f959e] hover:text-[#4e5969]',
-                    enableAnthropic && !enableOpenai && 'cursor-not-allowed',
-                  )}
-                >
-                  <AnthropicIcon size={12} className={enableAnthropic ? 'text-[#4e5969]' : 'text-[#a8adb7]'} />
-                  <span>Anthropic</span>
-                  {enableAnthropic ? (
-                    <Check size={12} strokeWidth={2.5} className="text-[#1668ff]" />
-                  ) : (
-                    <Plus size={12} className="text-[#a8adb7]" />
-                  )}
-                </button>
-              </div>
-
-              {enableOpenai && (
-                <div>
-                  <div
-                    className={cn(
-                      'flex h-8 w-full items-center gap-2 rounded-[2px] border bg-white pl-2 pr-2.5 transition-colors focus-within:border-[#1668ff]',
-                      errors.openaiEndpoint ? 'border-[#f53f3f]' : 'border-[#d9dce3]',
-                    )}
-                  >
-                    <span
-                      title="OpenAI 协议地址"
-                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[3px] bg-[#f2f3f5] text-[#4e5969]"
-                    >
-                      <OpenAiIcon size={12} />
-                    </span>
-                    <input
-                      value={openaiEndpoint}
-                      onChange={(e) => {
-                        setOpenaiEndpoint(e.target.value)
-                        clearError('openaiEndpoint')
-                      }}
-                      placeholder="请输入 OpenAI 协议访问地址"
-                      className="min-w-0 flex-1 bg-transparent text-[12px] text-[#1f2329] outline-none placeholder:text-[#c9cdd4]"
-                    />
-                    <span className="shrink-0 select-none text-[10px] text-[#a8adb7]">OpenAI</span>
-                  </div>
-                  {errors.openaiEndpoint && (
-                    <p className="mt-1 text-[11px] text-[#f53f3f]">{errors.openaiEndpoint}</p>
-                  )}
-                </div>
+            <input
+              value={endpoint}
+              onChange={(e) => {
+                setEndpoint(e.target.value)
+                clearError('endpoint')
+              }}
+              placeholder="请输入访问地址"
+              className={cn(
+                INPUT,
+                FIELD_W,
+                errors.endpoint ? 'border-[#f53f3f]' : '',
               )}
-
-              {enableAnthropic && (
-                <div>
-                  <div
-                    className={cn(
-                      'flex h-8 w-full items-center gap-2 rounded-[2px] border bg-white pl-2 pr-2.5 transition-colors focus-within:border-[#1668ff]',
-                      errors.anthropicEndpoint ? 'border-[#f53f3f]' : 'border-[#d9dce3]',
-                    )}
-                  >
-                    <span
-                      title="Anthropic 协议地址"
-                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[3px] bg-[#f2f3f5] text-[#4e5969]"
-                    >
-                      <AnthropicIcon size={11} />
-                    </span>
-                    <input
-                      value={anthropicEndpoint}
-                      onChange={(e) => {
-                        setAnthropicEndpoint(e.target.value)
-                        clearError('anthropicEndpoint')
-                      }}
-                      placeholder="请输入 Anthropic 协议访问地址"
-                      className="min-w-0 flex-1 bg-transparent text-[12px] text-[#1f2329] outline-none placeholder:text-[#c9cdd4]"
-                    />
-                    <span className="shrink-0 select-none text-[10px] text-[#a8adb7]">Anthropic</span>
-                  </div>
-                  {errors.anthropicEndpoint && (
-                    <p className="mt-1 text-[11px] text-[#f53f3f]">{errors.anthropicEndpoint}</p>
-                  )}
-                </div>
-              )}
-            </div>
+            />
           </Field>
 
           {/* 模型类型 */}

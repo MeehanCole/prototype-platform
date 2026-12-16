@@ -1190,8 +1190,8 @@ function RouteCard({
   )
 }
 
-const OPENAI_BASE_URL = '{{.AccessURL}}/openai/v1'
-const ANTHROPIC_BASE_URL = '{{.AccessURL}}/anthropic'
+const OPENAI_BASE_URL = '{{.AccessURL}}/v1'
+const ANTHROPIC_BASE_URL = '{{.AccessURL}}'
 
 type DocCategory = 'responses' | 'chat' | 'messages'
 type DocLang = 'curl' | 'python'
@@ -1210,6 +1210,16 @@ function AnthropicIcon() {
       <path d="M17.304 3.541h-3.672l6.696 16.918H24Zm-10.608 0L0 20.459h3.744l1.37-3.553h7.005l1.369 3.553h3.744L10.536 3.541Zm-.371 10.223L8.616 7.82l2.291 5.945Z" />
     </svg>
   )
+}
+
+const DOC_PROTOCOL_META: { key: DocCategory; label: string; provider: 'openai' | 'anthropic' }[] = [
+  { key: 'chat', label: 'Chat Completions', provider: 'openai' },
+  { key: 'responses', label: 'Responses', provider: 'openai' },
+  { key: 'messages', label: 'Messages', provider: 'anthropic' },
+]
+
+function renderProtocolIcon(provider: 'openai' | 'anthropic') {
+  return provider === 'openai' ? <OpenAiIcon /> : <AnthropicIcon />
 }
 
 function buildSampleDocLines(category: DocCategory, lang: DocLang, rawModelName: string): string[] {
@@ -1296,7 +1306,7 @@ function buildSampleDocLines(category: DocCategory, lang: DocLang, rawModelName:
     'from anthropic import Anthropic',
     '',
     'client = Anthropic(',
-    '    api_key="YOUR_API_KEY",',
+    '    auth_token="YOUR_API_KEY",',
     `    base_url="${ANTHROPIC_BASE_URL}",`,
     ')',
     '',
@@ -1317,10 +1327,32 @@ export default function Page({ __showFeat = true }: { __showFeat?: boolean }) {
   const editName = params.get('name')
   const isEdit = !!editName
   const src: ServiceDetail | undefined = isEdit ? DETAILS[editName] : undefined
+  const [docCategories, setDocCategories] = useState<DocCategory[]>(isEdit ? ['chat'] : [])
   const [docCategory, setDocCategory] = useState<DocCategory>('chat')
+  const [addDocMenuOpen, setAddDocMenuOpen] = useState(false)
+  const [docError, setDocError] = useState(false)
+  const addDocMenuRef = useRef<HTMLDivElement>(null)
+  useOutsideClose(addDocMenuRef, () => setAddDocMenuOpen(false))
   const [lang, setLang] = useState<DocLang>('curl')
   const [customDocs, setCustomDocs] = useState<Record<string, string>>({})
   const [codeCopied, setCodeCopied] = useState(false)
+
+  const handleAddProtocol = (key: DocCategory) => {
+    setDocCategories((prev) => (prev.includes(key) ? prev : [...prev, key]))
+    setDocCategory(key)
+    setDocError(false)
+    setAddDocMenuOpen(false)
+  }
+
+  const handleRemoveProtocol = (key: DocCategory) => {
+    setDocCategories((prev) => {
+      const next = prev.filter((item) => item !== key)
+      if (docCategory === key && next.length > 0) {
+        setDocCategory(next[0])
+      }
+      return next
+    })
+  }
   const navigate = useNavigate()
   const [publishType, setPublishType] = useState<'private' | 'public'>(
     src ? (src.publishType === '公开发布' ? 'public' : 'private') : 'private',
@@ -1609,46 +1641,113 @@ export default function Page({ __showFeat = true }: { __showFeat?: boolean }) {
               {/* 模型调用示例代码 */}
               <div className="mt-[30px] flex items-start pr-[56px]">
                 <div className="h-[38px] flex items-center shrink-0">
-                  <FieldLabel text="模型调用示例代码" />
+                  <FieldLabel text="模型调用示例代码" required />
                 </div>
                 <div className="ml-[53px] min-w-0 flex-1 max-w-[760px]">
-                  <div className="flex flex-wrap items-center gap-[8px]">
-                    <div
-                      role="tablist"
-                      aria-label="接口类型"
-                      className="inline-flex flex-wrap items-center gap-[4px] rounded-[8px] bg-[#f2f3f7] p-[3px]"
-                    >
-                      {(
-                        [
-                          { key: 'chat', label: 'Chat Completions', icon: <OpenAiIcon /> },
-                          { key: 'responses', label: 'Responses', icon: <OpenAiIcon /> },
-                          { key: 'messages', label: 'Messages', icon: <AnthropicIcon /> },
-                        ] as const
-                      ).map((item) => {
-                        const active = docCategory === item.key
-                        return (
-                          <button
-                            key={item.key}
-                            type="button"
-                            role="tab"
-                            aria-selected={active}
-                            onClick={() => setDocCategory(item.key)}
-                            className={`flex h-[32px] cursor-pointer items-center gap-[7px] rounded-[6px] px-[14px] text-[13.5px] transition-all ${
-                              active
-                                ? 'bg-white font-medium text-[#1f2329] shadow-[0_1px_3px_rgba(0,0,0,0.08)]'
-                                : 'text-[#5b6478] hover:text-[#1f2329]'
-                            }`}
-                          >
-                            {item.icon}
-                            <span>{item.label}</span>
-                          </button>
-                        )
-                      })}
-                    </div>
-                    <NewTag compact code="F-07" />
-                  </div>
-
                   {(() => {
+                    const remainingProtocols = DOC_PROTOCOL_META.filter((item) => !docCategories.includes(item.key))
+                    const addedProtocols = DOC_PROTOCOL_META.filter((item) => docCategories.includes(item.key))
+                    return (
+                      <div className="flex flex-wrap items-center gap-[8px]">
+                        <div
+                          role="tablist"
+                          aria-label="接口类型"
+                          className="inline-flex flex-wrap items-center gap-[4px] rounded-[8px] bg-[#f2f3f7] p-[3px]"
+                        >
+                          {addedProtocols.map((item) => {
+                            const active = docCategory === item.key
+                            return (
+                              <div
+                                key={item.key}
+                                role="tab"
+                                aria-selected={active}
+                                onClick={() => setDocCategory(item.key)}
+                                className={`group flex h-[32px] cursor-pointer items-center gap-[7px] rounded-[6px] px-[12px] text-[13.5px] transition-all ${
+                                  active
+                                    ? 'bg-white font-medium text-[#1f2329] shadow-[0_1px_3px_rgba(0,0,0,0.08)]'
+                                    : 'text-[#5b6478] hover:text-[#1f2329]'
+                                }`}
+                              >
+                                {renderProtocolIcon(item.provider)}
+                                <span>{item.label}</span>
+                                <button
+                                  type="button"
+                                  title={`移除 ${item.label}`}
+                                  aria-label={`移除 ${item.label}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    handleRemoveProtocol(item.key)
+                                  }}
+                                  className="ml-[2px] flex h-[16px] w-[16px] cursor-pointer items-center justify-center rounded-full text-[13px] leading-none text-[#8c8c8c] opacity-65 transition-colors hover:bg-[#f2f3f7] hover:text-[#f56c6c] group-hover:opacity-100"
+                                >
+                                  ×
+                                </button>
+                              </div>
+                            )
+                          })}
+
+                          {remainingProtocols.length > 0 && (
+                            <div ref={addDocMenuRef} className="relative inline-block">
+                              <button
+                                type="button"
+                                onClick={() => setAddDocMenuOpen((v) => !v)}
+                                className="flex h-[32px] cursor-pointer items-center gap-[4px] rounded-[6px] px-[11px] text-[13px] font-medium text-[#166EFF] transition-colors hover:bg-white"
+                              >
+                                <span>+ 添加示例</span>
+                              </button>
+                              {addDocMenuOpen && (
+                                <div className="absolute left-0 top-[38px] z-20 w-[190px] rounded-[8px] border border-[#e5e7eb] bg-white py-[4px] shadow-[0_6px_16px_rgba(0,0,0,0.08)]">
+                                  {remainingProtocols.map((item) => (
+                                    <button
+                                      key={item.key}
+                                      type="button"
+                                      onClick={() => handleAddProtocol(item.key)}
+                                      className="flex w-full cursor-pointer items-center gap-[8px] px-[12px] py-[8px] text-left text-[13px] text-[#1f2329] transition-colors hover:bg-[#f5f7fa]"
+                                    >
+                                      {renderProtocolIcon(item.provider)}
+                                      <span>{item.label}</span>
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                        <span className="text-[12px] text-[#8c8c8c]">已添加 {docCategories.length}/3</span>
+                        <NewTag compact code="F-07" />
+                      </div>
+                    )
+                  })()}
+
+                  {docCategories.length === 0 ? (
+                    <>
+                      <div
+                        className={`mt-[14px] rounded-[8px] border px-[20px] py-[34px] text-center bg-[#fafbfc] ${
+                          docError ? 'border-[#f56c6c]' : 'border-[#d9dde5]'
+                        }`}
+                      >
+                        <p className="text-[13.5px] text-[#5b6478]">
+                          暂未添加调用示例，请点击上方「<span className="font-medium text-[#166EFF]">+ 添加示例</span>」，至少添加 1 种模型调用示例代码
+                        </p>
+                        <div className="mt-[14px] flex flex-wrap justify-center gap-[8px]">
+                          {DOC_PROTOCOL_META.map((item) => (
+                            <button
+                              key={item.key}
+                              type="button"
+                              onClick={() => handleAddProtocol(item.key)}
+                              className="inline-flex h-[30px] cursor-pointer items-center gap-[6px] rounded-[6px] border border-[#d9dde5] bg-white px-[11px] text-[12.5px] text-[#1f2329] transition-colors hover:border-[#166EFF] hover:text-[#166EFF]"
+                            >
+                              {renderProtocolIcon(item.provider)}
+                              <span>{item.label}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      {docError && (
+                        <p className="mt-[6px] text-[12.5px] text-[#f56c6c]">请至少添加一种模型调用示例代码</p>
+                      )}
+                    </>
+                  ) : (() => {
                     const slotKey = `${docCategory}:${lang}`
                     const defaultCode = buildSampleDocLines(docCategory, lang, modelName).join('\n')
                     const currentCode = customDocs[slotKey] ?? defaultCode
@@ -1770,7 +1869,7 @@ export default function Page({ __showFeat = true }: { __showFeat?: boolean }) {
                             <path d="M8 7.3v3.9" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
                             <circle cx="8" cy="5" r="0.85" fill="currentColor" />
                           </svg>
-                          <span>可直接编辑各分类下的 curl / python 示例代码；{'{{.ModelName}}'} 等内置变量将在详情页自动替换。</span>
+                          <span>添加示例后自动预填 curl / python 代码，可按需微调；{'{{.AccessURL}}'} 与 {'{{.ModelName}}'} 等内置变量将在详情页自动替换。</span>
                         </p>
                       </>
                     )
@@ -1899,7 +1998,18 @@ export default function Page({ __showFeat = true }: { __showFeat?: boolean }) {
                 >
                   取 消
                 </button>
-                <button className="h-[39px] w-[96px] rounded bg-[#166EFF] text-[15px] text-white cursor-pointer">{isEdit ? '保 存' : '创 建'}</button>
+                <button
+                  onClick={() => {
+                    if (docCategories.length === 0) {
+                      setDocError(true)
+                      return
+                    }
+                    setDocError(false)
+                  }}
+                  className="h-[39px] w-[96px] rounded bg-[#166EFF] text-[15px] text-white cursor-pointer"
+                >
+                  {isEdit ? '保 存' : '创 建'}
+                </button>
               </div>
             </div>
           </main>

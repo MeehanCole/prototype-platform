@@ -7,7 +7,7 @@ import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Building2, Check, CirclePlus, Copy, Cpu, Info, Link2, Pencil, Play, RefreshCw, Search, Square, SquarePen, Trash2, X } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
-import { AnthropicIcon, AppShell, OpenAiIcon, StatusBadge } from './_shared'
+import { AppShell, StatusBadge } from './_shared'
 import { DocPanel, DocProvider, FEATURES, NewTag } from './feature-tags'
 import { CreateInferenceService } from './CreateInferenceService'
 import { CreateExternalService } from './CreateExternalService'
@@ -338,7 +338,6 @@ const EXTERNAL_SERVICES: ExternalInferenceService[] = [
     vendor: '-',
     model: 'sda',
     endpoint: 'https://test.com/v1/responses',
-    openaiEndpoint: 'https://test.com/v1/responses',
   },
   {
     id: 'ext-2',
@@ -347,7 +346,6 @@ const EXTERNAL_SERVICES: ExternalInferenceService[] = [
     vendor: '-',
     model: 'Qwen2.5-72B-Instruct',
     endpoint: 'https://gtai-api.10.102.78.254.nip.io/v1/chat/completions',
-    openaiEndpoint: 'https://gtai-api.10.102.78.254.nip.io/v1/chat/completions',
   },
   {
     id: 'ext-3',
@@ -356,12 +354,10 @@ const EXTERNAL_SERVICES: ExternalInferenceService[] = [
     vendor: 'DeepSeek',
     model: 'deepseek-v3-pro',
     endpoint: 'https://api.deepseek.com/chat/completions',
-    openaiEndpoint: 'https://api.deepseek.com/chat/completions',
-    anthropicEndpoint: 'https://api.deepseek.com/anthropic/v1/messages',
   },
 ]
 
-/** 外部推理实例卡片（支持 OpenAI / Anthropic 单协议与双协议展示） */
+/** 外部推理实例卡片（单行展示访问地址） */
 function ExternalServiceCard({
   svc,
   onOpen,
@@ -373,13 +369,7 @@ function ExternalServiceCard({
   onEdit: () => void
   onDelete: () => void
 }) {
-  const [copiedProto, setCopiedProto] = useState<string | null>(null)
-  const endpoints: { protocol: 'OpenAI' | 'Anthropic'; url: string }[] = []
-  if (svc.openaiEndpoint) endpoints.push({ protocol: 'OpenAI', url: svc.openaiEndpoint })
-  if (svc.anthropicEndpoint) endpoints.push({ protocol: 'Anthropic', url: svc.anthropicEndpoint })
-  if (endpoints.length === 0 && svc.endpoint) {
-    endpoints.push({ protocol: 'OpenAI', url: svc.endpoint })
-  }
+  const [copied, setCopied] = useState(false)
 
   return (
     <div
@@ -431,41 +421,23 @@ function ExternalServiceCard({
             <Link2 size={12} className="shrink-0 text-[#8f959e]" />
             访问地址
           </span>
-          <div className="min-w-0 flex-1 space-y-1">
-            {endpoints.map((ep) => (
-              <div key={ep.protocol} className="group flex min-w-0 items-center gap-1.5">
-                <span
-                  title={`${ep.protocol} 协议`}
-                  className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[3px] border border-[#e5e6eb] bg-[#f5f6f8] text-[#646a73]"
-                >
-                  {ep.protocol === 'OpenAI' ? (
-                    <OpenAiIcon size={11} />
-                  ) : (
-                    <AnthropicIcon size={10} />
-                  )}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-[#1f2329]" title={`${ep.protocol}: ${ep.url}`}>
-                  {ep.url}
-                </span>
-                <button
-                  type="button"
-                  title={`复制 ${ep.protocol} 地址`}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    void navigator.clipboard?.writeText(ep.url)
-                    setCopiedProto(ep.protocol)
-                    window.setTimeout(() => setCopiedProto(null), 1500)
-                  }}
-                  className="shrink-0 opacity-0 transition-opacity group-hover:opacity-100 text-[#8f959e] hover:text-[#1668ff]"
-                >
-                  {copiedProto === ep.protocol ? (
-                    <Check size={12} className="text-[#52c41a]" />
-                  ) : (
-                    <Copy size={12} />
-                  )}
-                </button>
-              </div>
-            ))}
+          <div className="group flex min-w-0 flex-1 items-center gap-1.5">
+            <span className="min-w-0 flex-1 truncate text-[#1f2329]" title={svc.endpoint}>
+              {svc.endpoint || '-'}
+            </span>
+            <button
+              type="button"
+              title="复制访问地址"
+              onClick={(e) => {
+                e.stopPropagation()
+                void navigator.clipboard?.writeText(svc.endpoint)
+                setCopied(true)
+                window.setTimeout(() => setCopied(false), 1500)
+              }}
+              className="shrink-0 opacity-0 transition-opacity group-hover:opacity-100 text-[#8f959e] hover:text-[#1668ff]"
+            >
+              {copied ? <Check size={12} className="text-[#52c41a]" /> : <Copy size={12} />}
+            </button>
           </div>
         </div>
       </div>
@@ -716,9 +688,7 @@ function PageBody() {
           (s) =>
             s.name.toLowerCase().includes(kw) ||
             s.model.toLowerCase().includes(kw) ||
-            s.endpoint.toLowerCase().includes(kw) ||
-            (s.openaiEndpoint?.toLowerCase().includes(kw) ?? false) ||
-            (s.anthropicEndpoint?.toLowerCase().includes(kw) ?? false),
+            s.endpoint.toLowerCase().includes(kw),
         )
       : externalServices
   }, [keyword, externalServices])

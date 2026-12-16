@@ -1,7 +1,7 @@
 /**
  * 外部推理实例详情
  * 按设计稿还原：概要卡片（名称 / 状态 / 实例描述 / 更新时间 / 编辑·删除·刷新）+ 「模型信息」Tab 的扁平信息行
- * 与原稿唯一差异：访问地址一栏按已有协议展示 OpenAI / Anthropic 两类完整地址，可一键复制
+ * 访问地址恢复为原稿的单行完整 URL 展示
  */
 import { useState } from 'react'
 import type { ReactNode } from 'react'
@@ -16,9 +16,9 @@ import {
   RefreshCw,
   Trash2,
 } from 'lucide-react'
-import { AnthropicIcon, OpenAiIcon, StatusBadge } from './_shared'
-import { NewTag } from './feature-tags'
+import { StatusBadge } from './_shared'
 import type { ExternalServicePayload } from './CreateExternalService'
+import { NewTag } from './feature-tags'
 import { cn } from '@/lib/utils'
 
 export interface ExternalDetailService extends ExternalServicePayload {
@@ -27,8 +27,6 @@ export interface ExternalDetailService extends ExternalServicePayload {
   /** 更新时间 */
   updatedAt?: string
 }
-
-type Protocol = 'OpenAI' | 'Anthropic'
 
 /** 信息行: 左标签 + 右值（无冒号，与设计稿一致） */
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -51,21 +49,13 @@ export function ExternalServiceDetail({
   onEdit?: () => void
   onDelete?: () => void
 }) {
-  const [copied, setCopied] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
   const [showKey, setShowKey] = useState(false)
-
-  /** 已配置的协议地址（仅 OpenAI / Anthropic 两类） */
-  const endpoints: { protocol: Protocol; url: string }[] = []
-  if (svc.openaiEndpoint) endpoints.push({ protocol: 'OpenAI', url: svc.openaiEndpoint })
-  if (svc.anthropicEndpoint) endpoints.push({ protocol: 'Anthropic', url: svc.anthropicEndpoint })
-  if (endpoints.length === 0 && svc.endpoint) {
-    endpoints.push({ protocol: 'OpenAI', url: svc.endpoint })
-  }
 
   const copy = (key: string, text: string) => {
     void navigator.clipboard?.writeText(text)
-    setCopied(key)
-    window.setTimeout(() => setCopied(null), 1500)
+    if (key === 'endpoint') setCopied(true)
+    window.setTimeout(() => setCopied(false), 1500)
   }
 
   return (
@@ -153,40 +143,24 @@ export function ExternalServiceDetail({
           <div className="px-5 py-2">
             <Row label="模型厂商">{svc.vendor || '-'}</Row>
 
-            {/* 访问地址：按已配置协议分区展示 OpenAI / Anthropic 两类完整地址 */}
+            {/* 访问地址：原稿单行完整 URL + 悬浮复制 */}
             <Row label="访问地址">
-              {endpoints.length > 0 ? (
-                <div className="flex flex-col gap-1.5 py-1.5">
-                  {endpoints.map((ep) => (
-                    <div key={ep.protocol} className="group flex items-center gap-2">
-                      <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[3px] border border-[#e5e6eb] bg-[#f5f6f8] text-[#646a73]">
-                        {ep.protocol === 'OpenAI' ? (
-                          <OpenAiIcon size={11} />
-                        ) : (
-                          <AnthropicIcon size={10} />
-                        )}
-                      </span>
-                      <span className="shrink-0 text-[#646a73]">{ep.protocol}</span>
-                      <span className="min-w-0 flex-1 break-all font-mono text-[11px] text-[#1f2329]">
-                        {ep.url}
-                      </span>
-                      <button
-                        type="button"
-                        title={`复制 ${ep.protocol} 地址`}
-                        onClick={() => copy(ep.protocol, ep.url)}
-                        className={cn(
-                          'shrink-0 text-[#8f959e] transition-colors hover:text-[#1668ff]',
-                          copied === ep.protocol ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
-                        )}
-                      >
-                        {copied === ep.protocol ? (
-                          <Check size={12} className="text-[#52c41a]" />
-                        ) : (
-                          <Copy size={12} />
-                        )}
-                      </button>
-                    </div>
-                  ))}
+              {svc.endpoint ? (
+                <div className="group flex items-center gap-2 py-1.5">
+                  <span className="min-w-0 flex-1 break-all font-mono text-[11px] text-[#1f2329]">
+                    {svc.endpoint}
+                  </span>
+                  <button
+                    type="button"
+                    title="复制访问地址"
+                    onClick={() => copy('endpoint', svc.endpoint)}
+                    className={cn(
+                      'shrink-0 text-[#8f959e] transition-colors hover:text-[#1668ff]',
+                      copied ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
+                    )}
+                  >
+                    {copied ? <Check size={12} className="text-[#52c41a]" /> : <Copy size={12} />}
+                  </button>
                 </div>
               ) : (
                 '-'
@@ -210,11 +184,7 @@ export function ExternalServiceDetail({
                       className="text-[#1668ff] transition-opacity hover:opacity-70"
                       title="复制访问凭证"
                     >
-                      {copied === 'apiKey' ? (
-                        <Check size={12} className="text-[#52c41a]" />
-                      ) : (
-                        <Copy size={12} />
-                      )}
+                      <Copy size={12} />
                     </button>
                     <button
                       type="button"

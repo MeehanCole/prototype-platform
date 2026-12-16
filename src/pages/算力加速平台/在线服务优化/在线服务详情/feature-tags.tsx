@@ -58,11 +58,11 @@ export const FEATURES: Record<string, FeatureDoc> = {
   },
   'F-06': {
     type: '变更',
-    title: '【API 文档】精简为两步结构，支持 Responses / Chat Completions / Messages 三分类示例',
+    title: '【API 文档】精简为两步结构，支持 Chat Completions / Responses / Messages 三分类示例',
     changes: [
-      '移除冗余的「设置环境变量（Linux/MacOS、CMD、PowerShell）」步骤与歧义的「编辑」按钮，收敛为「1. 获取 API Key」+「2. 调用示例」两步即拷即用结构，「API Key 管理页面」支持点击直达',
-      '调用示例采用平铺三分类切换：OpenAI Responses、OpenAI Chat Completions、Anthropic Messages（品牌图标区分所属协议体系，对齐网关 Base URL 规则）',
-      '代码卡片顶栏提供 curl / python 真实代码切换与右上角纯图标一键复制，自动填入当前服务的调用模型名；未发布服务顶部展示状态提醒',
+      '移除冗余的「设置环境变量（Linux/MacOS、CMD、PowerShell）」步骤与歧义的「编辑」按钮，收敛为「1. 获取 API Key」+「2. 调用示例」两步即拷即用结构；步骤 1 文案统一为「前往 API Key 管理页面 创建密钥，并在该密钥操作栏的「服务绑定」中关联当前服务；调用时将下方代码中的API Key替换为实际密钥。」',
+      '调用示例采用平铺三分类切换：Chat Completions（OpenAI）、Responses（OpenAI）、Messages（Anthropic），去除 openai/、anthropic/ URL 前缀（OpenAI Base URL 为 .../uat/v1，Anthropic SDK base_url 为 .../uat、cURL 为 .../uat/v1/messages）',
+      '鉴权统一使用 Authorization: Bearer（Anthropic Python SDK 使用 auth_token）；代码卡片顶栏提供 curl / python 切换与纯图标一键复制，自动填入当前服务的调用模型名',
     ],
     prdRef: 'FR-6',
     doc: pick(prdRaw, '**FR-6 【API 文档】双协议调用示例重构**'),
