@@ -77,10 +77,10 @@ API 文档中 `model` 字段统一取「调用模型名」；「关联模型」�
 
 **FR-5 路由策略灰度发布（金丝雀/蓝绿）**（Must）：【服务配置】Tab 模块命名统一为【流量分发策略】，排在【缓存加速】之后，内部展示「是否开启」「策略类型」「分发方式」与「权重配置」；按权重分发与金丝雀发布展示各实例权重百分比，蓝绿发布以「当前生效 (100%)/待命 (0%)」状态徽章只读呈现，与创建/编辑页及列表页保持一致。
 
-**FR-6 【API 文档】双协议调用示例重构**（Must）：精简原冗余的三步结构为「1. 获取 API Key」+「2. 调用示例」两步闭环：
+**FR-6 【API 文档】五类接口调用示例重构**（Must）：精简原冗余的三步结构为「1. 获取 API Key」+「2. 调用示例」两步闭环：
 - **未发布提醒**：当服务处于 `未发布` 状态时，页签顶部展示浅黄提示「当前在线服务尚未发布，发布后即可通过以下接口与密钥正常发起调用。」（已发布服务不显示）；
 - **1. 获取 API Key**：移除原冗余的 `Linux/MacOS | CMD | PowerShell` 环境变量配置框，引导「前往 API Key 管理页面 创建密钥，并在该密钥操作栏的「服务绑定」中关联当前服务；调用时将下方代码中的API Key替换为实际密钥。」（其中 `API Key 管理页面` 可点击直达）；
-- **2. 调用示例**：移除原歧义的「编辑」按钮，采用平铺三分类接口切换 **`Chat Completions`**（配 OpenAI 图标，Base URL 为 `.../v1`）、**`Responses`**（配 OpenAI 图标，Base URL 为 `.../v1`）、**`Messages`**（配 Anthropic 图标，SDK `base_url` 为不带 `/v1` 的 `{{.AccessURL}}` 根路径如 `http://kgateway.10.4.13.17.nip.io/uat`，cURL 直连 `.../v1/messages`）；代码卡片顶栏支持切换 **`curl` / `python`** 并在右上角提供纯图标一键复制，代码内自动带入当前服务的 `调用模型名`。
+- **2. 调用示例**：移除原歧义的「编辑」按钮，接口切换栏**按当前服务实际配置的示例类型动态渲染**（`docCategories`，对话类 / 向量类 / 重排类不混用，不同时出现）：**`Chat Completions`**（配 OpenAI 图标，Base URL 为 `.../v1`）、**`Responses`**（配 OpenAI 图标，Base URL 为 `.../v1`）、**`Messages`**（配 Anthropic 图标，SDK `base_url` 为不带 `/v1` 的 `{{.AccessURL}}` 根路径如 `http://kgateway.10.4.13.17.nip.io/uat`，cURL 直连 `.../v1/messages`）、**`Embeddings`**（配 OpenAI 图标，接口 `.../v1/embeddings`，Python 用 OpenAI SDK）、**`Rerank`**（通用排序图标，接口 `.../v1/rerank`，Python 用 `requests`）；对话服务只展示所选 1～3 种，向量服务（如 `bge-m3向量服务`）仅展示 `Embeddings`，重排服务（如 `bge-reranker重排服务`）仅展示 `Rerank`；鉴权统一 `Authorization: Bearer`（Anthropic Python SDK 用 `auth_token`）；代码卡片顶栏支持切换 **`curl` / `python`** 并在右上角提供纯图标一键复制，代码内自动带入当前服务的 `调用模型名`。
 
 ## 6. 详情页布局优化（概览卡 + 纯策略 Tab）
 

@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { PlatformHeader, SideNav } from '../../在线服务/_shared'
-import { DETAILS, type ServiceDetail } from '../../在线服务详情/data'
+import { DETAILS, type ServiceDetail, type DocCategory } from '../../在线服务详情/data'
 import { DocPanel, DocProvider, FEATURES, NewTag } from '../feature-tags-v3'
 
 /* 点击组件外部时收起下拉 */
@@ -1193,7 +1193,7 @@ function RouteCard({
 const OPENAI_BASE_URL = '{{.AccessURL}}/v1'
 const ANTHROPIC_BASE_URL = '{{.AccessURL}}'
 
-type DocCategory = 'responses' | 'chat' | 'messages'
+type DocGroup = 'dialogue' | 'embedding' | 'rerank'
 type DocLang = 'curl' | 'python'
 
 function OpenAiIcon() {
@@ -1212,14 +1212,32 @@ function AnthropicIcon() {
   )
 }
 
-const DOC_PROTOCOL_META: { key: DocCategory; label: string; provider: 'openai' | 'anthropic' }[] = [
-  { key: 'chat', label: 'Chat Completions', provider: 'openai' },
-  { key: 'responses', label: 'Responses', provider: 'openai' },
-  { key: 'messages', label: 'Messages', provider: 'anthropic' },
+function RerankIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-[#1f2329]" aria-hidden>
+      <path d="M3 6h11M3 12h8M3 18h5" />
+      <path d="m17 8 3-3 3 3M20 5v14M17 16l3 3 3-3" />
+    </svg>
+  )
+}
+
+const DOC_PROTOCOL_META: {
+  key: DocCategory
+  label: string
+  provider: 'openai' | 'anthropic' | 'rerank'
+  group: DocGroup
+}[] = [
+  { key: 'chat', label: 'Chat Completions', provider: 'openai', group: 'dialogue' },
+  { key: 'responses', label: 'Responses', provider: 'openai', group: 'dialogue' },
+  { key: 'messages', label: 'Messages', provider: 'anthropic', group: 'dialogue' },
+  { key: 'embeddings', label: 'Embeddings', provider: 'openai', group: 'embedding' },
+  { key: 'rerank', label: 'Rerank', provider: 'rerank', group: 'rerank' },
 ]
 
-function renderProtocolIcon(provider: 'openai' | 'anthropic') {
-  return provider === 'openai' ? <OpenAiIcon /> : <AnthropicIcon />
+function renderProtocolIcon(provider: 'openai' | 'anthropic' | 'rerank') {
+  if (provider === 'openai') return <OpenAiIcon />
+  if (provider === 'anthropic') return <AnthropicIcon />
+  return <RerankIcon />
 }
 
 function buildSampleDocLines(category: DocCategory, lang: DocLang, rawModelName: string): string[] {
@@ -1288,6 +1306,74 @@ function buildSampleDocLines(category: DocCategory, lang: DocLang, rawModelName:
     ]
   }
 
+  if (category === 'embeddings') {
+    if (lang === 'curl') {
+      return [
+        `curl -X POST "${OPENAI_BASE_URL}/embeddings" \\`,
+        '  -H "Content-Type: application/json" \\',
+        '  -H "Authorization: Bearer YOUR_API_KEY" \\',
+        "  -d '{",
+        `    "model": "${modelName}",`,
+        '    "input": "你好"',
+        "  }'",
+      ]
+    }
+    return [
+      'from openai import OpenAI',
+      '',
+      'client = OpenAI(',
+      '    api_key="YOUR_API_KEY",',
+      `    base_url="${OPENAI_BASE_URL}",`,
+      ')',
+      '',
+      'response = client.embeddings.create(',
+      `    model="${modelName}",`,
+      '    input="你好",',
+      ')',
+      'print(response.data[0].embedding)',
+    ]
+  }
+
+  if (category === 'rerank') {
+    if (lang === 'curl') {
+      return [
+        `curl -X POST "${OPENAI_BASE_URL}/rerank" \\`,
+        '  -H "Content-Type: application/json" \\',
+        '  -H "Authorization: Bearer YOUR_API_KEY" \\',
+        "  -d '{",
+        `    "model": "${modelName}",`,
+        '    "query": "什么是大模型推理加速？",',
+        '    "documents": [',
+        '      "大模型推理加速通过量化、KV Cache 等技术提升吞吐并降低延迟。",',
+        '      "今天北京天气晴朗，最高气温 25 度。"',
+        '    ],',
+        '    "top_n": 2',
+        "  }'",
+      ]
+    }
+    return [
+      'import requests',
+      '',
+      `url = "${OPENAI_BASE_URL}/rerank"`,
+      'headers = {',
+      '    "Content-Type": "application/json",',
+      '    "Authorization": "Bearer YOUR_API_KEY",',
+      '}',
+      'payload = {',
+      `    "model": "${modelName}",`,
+      '    "query": "什么是大模型推理加速？",',
+      '    "documents": [',
+      '        "大模型推理加速通过量化、KV Cache 等技术提升吞吐并降低延迟。",',
+      '        "今天北京天气晴朗，最高气温 25 度。",',
+      '    ],',
+      '    "top_n": 2,',
+      '}',
+      '',
+      'response = requests.post(url, headers=headers, json=payload)',
+      'print(response.json())',
+    ]
+  }
+
   if (lang === 'curl') {
     return [
       `curl -X POST "${ANTHROPIC_BASE_URL}/v1/messages" \\`,
@@ -1327,8 +1413,12 @@ export default function Page({ __showFeat = true }: { __showFeat?: boolean }) {
   const editName = params.get('name')
   const isEdit = !!editName
   const src: ServiceDetail | undefined = isEdit ? DETAILS[editName] : undefined
-  const [docCategories, setDocCategories] = useState<DocCategory[]>(isEdit ? ['chat'] : [])
-  const [docCategory, setDocCategory] = useState<DocCategory>('chat')
+  const [docCategories, setDocCategories] = useState<DocCategory[]>(
+    isEdit && src?.docCategories?.length ? src.docCategories : [],
+  )
+  const [docCategory, setDocCategory] = useState<DocCategory>(
+    isEdit && src?.docCategories?.length ? src.docCategories[0] : 'chat',
+  )
   const [addDocMenuOpen, setAddDocMenuOpen] = useState(false)
   const [docError, setDocError] = useState(false)
   const addDocMenuRef = useRef<HTMLDivElement>(null)
@@ -1338,6 +1428,11 @@ export default function Page({ __showFeat = true }: { __showFeat?: boolean }) {
   const [codeCopied, setCodeCopied] = useState(false)
 
   const handleAddProtocol = (key: DocCategory) => {
+    const targetGroup = DOC_PROTOCOL_META.find((m) => m.key === key)?.group
+    const currentGroup =
+      docCategories.length > 0 ? DOC_PROTOCOL_META.find((m) => m.key === docCategories[0])?.group : null
+    // 对话类 / 向量类 / 重排类三大类互斥，不允许混用
+    if (currentGroup && targetGroup !== currentGroup) return
     setDocCategories((prev) => (prev.includes(key) ? prev : [...prev, key]))
     setDocCategory(key)
     setDocError(false)
@@ -1647,6 +1742,11 @@ export default function Page({ __showFeat = true }: { __showFeat?: boolean }) {
                   {(() => {
                     const remainingProtocols = DOC_PROTOCOL_META.filter((item) => !docCategories.includes(item.key))
                     const addedProtocols = DOC_PROTOCOL_META.filter((item) => docCategories.includes(item.key))
+                    const activeGroup: DocGroup | null =
+                      docCategories.length > 0
+                        ? (DOC_PROTOCOL_META.find((m) => m.key === docCategories[0])?.group ?? null)
+                        : null
+                    const hasAddableProtocol = remainingProtocols.some((item) => !activeGroup || item.group === activeGroup)
                     return (
                       <div className="flex flex-wrap items-center gap-[8px]">
                         <div
@@ -1686,7 +1786,7 @@ export default function Page({ __showFeat = true }: { __showFeat?: boolean }) {
                             )
                           })}
 
-                          {remainingProtocols.length > 0 && (
+                          {hasAddableProtocol && (
                             <div ref={addDocMenuRef} className="relative inline-block">
                               <button
                                 type="button"
@@ -1696,24 +1796,42 @@ export default function Page({ __showFeat = true }: { __showFeat?: boolean }) {
                                 <span>+ 添加示例</span>
                               </button>
                               {addDocMenuOpen && (
-                                <div className="absolute left-0 top-[38px] z-20 w-[190px] rounded-[8px] border border-[#e5e7eb] bg-white py-[4px] shadow-[0_6px_16px_rgba(0,0,0,0.08)]">
-                                  {remainingProtocols.map((item) => (
-                                    <button
-                                      key={item.key}
-                                      type="button"
-                                      onClick={() => handleAddProtocol(item.key)}
-                                      className="flex w-full cursor-pointer items-center gap-[8px] px-[12px] py-[8px] text-left text-[13px] text-[#1f2329] transition-colors hover:bg-[#f5f7fa]"
-                                    >
-                                      {renderProtocolIcon(item.provider)}
-                                      <span>{item.label}</span>
-                                    </button>
-                                  ))}
+                                <div className="absolute left-0 top-[38px] z-20 w-[240px] rounded-[8px] border border-[#e5e7eb] bg-white py-[4px] shadow-[0_6px_16px_rgba(0,0,0,0.08)]">
+                                  {remainingProtocols.map((item) => {
+                                    const blocked = !!activeGroup && item.group !== activeGroup
+                                    return (
+                                      <button
+                                        key={item.key}
+                                        type="button"
+                                        disabled={blocked}
+                                        onClick={() => handleAddProtocol(item.key)}
+                                        title={blocked ? '与已选示例类型互斥' : undefined}
+                                        className={`flex w-full items-center gap-[8px] px-[12px] py-[8px] text-left text-[13px] transition-colors ${
+                                          blocked
+                                            ? 'cursor-not-allowed text-[#c0c4cc]'
+                                            : 'cursor-pointer text-[#1f2329] hover:bg-[#f5f7fa]'
+                                        }`}
+                                      >
+                                        <span className={`${blocked ? 'opacity-60' : ''} flex items-center`}>
+                                          {renderProtocolIcon(item.provider)}
+                                        </span>
+                                        <span>{item.label}</span>
+                                        {blocked && (
+                                          <span className="ml-auto text-[11px] text-[#c0c4cc]">与已选类互斥</span>
+                                        )}
+                                      </button>
+                                    )
+                                  })}
                                 </div>
                               )}
                             </div>
                           )}
                         </div>
-                        <span className="text-[12px] text-[#8c8c8c]">已添加 {docCategories.length}/3</span>
+                        {docCategories.length === 0 && (
+                          <span className="text-[12px] text-[#8c8c8c]">
+                            对话类（Chat Completions / Responses / Messages）可多选 1～3 种；Embeddings、Rerank 各自独立，与对话类互斥
+                          </span>
+                        )}
                         <NewTag compact code="F-07" />
                       </div>
                     )

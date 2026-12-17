@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { PlatformHeader, SideNav } from '../../在线服务/_shared'
-import { DETAILS, DEFAULT_DETAIL, type ServiceDetail } from '../data'
+import { DETAILS, DEFAULT_DETAIL, type ServiceDetail, type DocCategory } from '../data'
 import { DocPanel, DocProvider, FEATURES, NewTag } from '../feature-tags'
 
 const USAGE_CARDS = [
@@ -34,7 +34,6 @@ function EmptyIllustration() {
 const OPENAI_BASE_URL = 'http://kgateway.10.4.13.17.nip.io/uat/v1'
 const ANTHROPIC_BASE_URL = 'http://kgateway.10.4.13.17.nip.io/uat'
 
-type DocCategory = 'responses' | 'chat' | 'messages'
 type DocLang = 'curl' | 'python'
 
 function OpenAiIcon() {
@@ -49,6 +48,15 @@ function AnthropicIcon() {
   return (
     <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" className="shrink-0 text-[#1f2329]" aria-hidden>
       <path d="M17.304 3.541h-3.672l6.696 16.918H24Zm-10.608 0L0 20.459h3.744l1.37-3.553h7.005l1.369 3.553h3.744L10.536 3.541Zm-.371 10.223L8.616 7.82l2.291 5.945Z" />
+    </svg>
+  )
+}
+
+function RerankIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-[#1f2329]" aria-hidden>
+      <path d="M3 6h11M3 12h8M3 18h5" />
+      <path d="m17 8 3-3 3 3M20 5v14M17 16l3 3 3-3" />
     </svg>
   )
 }
@@ -119,6 +127,74 @@ function buildApiDocLines(
       '    input="你好",',
       ')',
       'print(response.output_text)',
+    ]
+  }
+
+  if (category === 'embeddings') {
+    if (lang === 'curl') {
+      return [
+        `curl -X POST "${OPENAI_BASE_URL}/embeddings" \\`,
+        '  -H "Content-Type: application/json" \\',
+        '  -H "Authorization: Bearer YOUR_API_KEY" \\',
+        "  -d '{",
+        `    "model": "${modelName}",`,
+        '    "input": "你好"',
+        "  }'",
+      ]
+    }
+    return [
+      'from openai import OpenAI',
+      '',
+      'client = OpenAI(',
+      '    api_key="YOUR_API_KEY",',
+      `    base_url="${OPENAI_BASE_URL}",`,
+      ')',
+      '',
+      'response = client.embeddings.create(',
+      `    model="${modelName}",`,
+      '    input="你好",',
+      ')',
+      'print(response.data[0].embedding)',
+    ]
+  }
+
+  if (category === 'rerank') {
+    if (lang === 'curl') {
+      return [
+        `curl -X POST "${OPENAI_BASE_URL}/rerank" \\`,
+        '  -H "Content-Type: application/json" \\',
+        '  -H "Authorization: Bearer YOUR_API_KEY" \\',
+        "  -d '{",
+        `    "model": "${modelName}",`,
+        '    "query": "什么是大模型推理加速？",',
+        '    "documents": [',
+        '      "大模型推理加速通过量化、KV Cache 等技术提升吞吐并降低延迟。",',
+        '      "今天北京天气晴朗，最高气温 25 度。"',
+        '    ],',
+        '    "top_n": 2',
+        "  }'",
+      ]
+    }
+    return [
+      'import requests',
+      '',
+      `url = "${OPENAI_BASE_URL}/rerank"`,
+      'headers = {',
+      '    "Content-Type": "application/json",',
+      '    "Authorization": "Bearer YOUR_API_KEY",',
+      '}',
+      'payload = {',
+      `    "model": "${modelName}",`,
+      '    "query": "什么是大模型推理加速？",',
+      '    "documents": [',
+      '        "大模型推理加速通过量化、KV Cache 等技术提升吞吐并降低延迟。",',
+      '        "今天北京天气晴朗，最高气温 25 度。",',
+      '    ],',
+      '    "top_n": 2,',
+      '}',
+      '',
+      'response = requests.post(url, headers=headers, json=payload)',
+      'print(response.json())',
     ]
   }
 
@@ -281,14 +357,18 @@ export default function Page({ __showFeat = true }: { __showFeat?: boolean }) {
   const d: ServiceDetail = DETAILS[name] || DEFAULT_DETAIL
   const initTab = (params.get('tab') || 'config') as 'config' | 'usage' | 'api'
   const [tab, setTab] = useState<'config' | 'usage' | 'api'>(initTab)
-  const [docCategory, setDocCategory] = useState<DocCategory>('chat')
+  const availableDocCategories: DocCategory[] = d.docCategories?.length ? d.docCategories : ['chat']
+  const [docCategory, setDocCategory] = useState<DocCategory>(availableDocCategories[0])
   const [docLang, setDocLang] = useState<DocLang>('curl')
   const [codeCopied, setCodeCopied] = useState(false)
   const [instances] = useState(d.instances)
   const routeOn = d.routeOn ?? true
   const routeMode = d.routeMode || '按权重分发'
   const isGrayscale = routeOn && (routeMode === '金丝雀发布' || routeMode === '蓝绿发布')
-  const docLines = buildApiDocLines(docCategory, docLang, d.model)
+  const activeDocCategory: DocCategory = availableDocCategories.includes(docCategory)
+    ? docCategory
+    : availableDocCategories[0]
+  const docLines = buildApiDocLines(activeDocCategory, docLang, d.model)
 
   const handleCopyDocCode = () => {
     try {
@@ -724,7 +804,7 @@ export default function Page({ __showFeat = true }: { __showFeat?: boolean }) {
                     <NewTag code="F-06" />
                   </div>
 
-                  {/* 三分类接口切换栏：Responses / Chat Completions / Messages */}
+                  {/* 动态按当前服务配置的示例类型展示接口切换栏 */}
                   <div
                     role="tablist"
                     aria-label="接口类型"
@@ -735,9 +815,13 @@ export default function Page({ __showFeat = true }: { __showFeat?: boolean }) {
                         { key: 'chat', label: 'Chat Completions', icon: <OpenAiIcon /> },
                         { key: 'responses', label: 'Responses', icon: <OpenAiIcon /> },
                         { key: 'messages', label: 'Messages', icon: <AnthropicIcon /> },
+                        { key: 'embeddings', label: 'Embeddings', icon: <OpenAiIcon /> },
+                        { key: 'rerank', label: 'Rerank', icon: <RerankIcon /> },
                       ] as const
-                    ).map((item) => {
-                      const active = docCategory === item.key
+                    )
+                      .filter((item) => availableDocCategories.includes(item.key))
+                      .map((item) => {
+                      const active = activeDocCategory === item.key
                       return (
                         <button
                           key={item.key}

@@ -58,13 +58,15 @@ export const FEATURES: Record<string, FeatureDoc> = {
   },
   'F-06': {
     type: '变更',
-    title: '【API 文档】精简为两步结构，支持 Chat Completions / Responses / Messages 三分类示例',
+    title: '【API 文档】精简为两步结构，支持 Chat Completions / Responses / Messages / Embeddings / Rerank 五类示例',
     changes: [
       '移除冗余的「设置环境变量（Linux/MacOS、CMD、PowerShell）」步骤与歧义的「编辑」按钮，收敛为「1. 获取 API Key」+「2. 调用示例」两步即拷即用结构；步骤 1 文案统一为「前往 API Key 管理页面 创建密钥，并在该密钥操作栏的「服务绑定」中关联当前服务；调用时将下方代码中的API Key替换为实际密钥。」',
-      '调用示例采用平铺三分类切换：Chat Completions（OpenAI）、Responses（OpenAI）、Messages（Anthropic），去除 openai/、anthropic/ URL 前缀（OpenAI Base URL 为 .../uat/v1，Anthropic SDK base_url 为 .../uat、cURL 为 .../uat/v1/messages）',
+      '接口切换栏改为按服务实际配置的示例类型动态渲染（docCategories）：对话类 / 向量类 / 重排类不混用；对话服务只展示所选 1～3 种，向量服务（bge-m3向量服务）仅展示 Embeddings，重排服务（bge-reranker重排服务）仅展示 Rerank',
+      '五类示例：Chat Completions（OpenAI）、Responses（OpenAI）、Messages（Anthropic）、Embeddings（OpenAI）、Rerank（通用）；去除 openai/、anthropic/ URL 前缀（OpenAI Base URL 为 .../uat/v1，Anthropic SDK base_url 为 .../uat、cURL 为 .../uat/v1/messages）',
+      '新增向量与重排示例：Embeddings 使用 OpenAI SDK 调用 .../v1/embeddings；Rerank 使用 requests 调用 .../v1/rerank',
       '鉴权统一使用 Authorization: Bearer（Anthropic Python SDK 使用 auth_token）；代码卡片顶栏提供 curl / python 切换与纯图标一键复制，自动填入当前服务的调用模型名',
     ],
     prdRef: 'FR-6',
-    doc: pick(prdRaw, '**FR-6 【API 文档】双协议调用示例重构**'),
+    doc: pick(prdRaw, '**FR-6 【API 文档】五类接口调用示例重构**'),
   },
 }

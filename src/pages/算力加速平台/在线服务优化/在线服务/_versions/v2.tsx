@@ -173,6 +173,48 @@ const SERVICE_ROWS: ServiceRow[] = [
     rpmOn: true,
     rpm: '1000',
   },
+  {
+    name: 'bge-m3向量服务',
+    model: 'BAAI/bge-m3',
+    published: true,
+    publishType: '私有发布',
+    route: '–',
+    cacheOn: false,
+    backend: '内部推理实例',
+    instances: [{ label: 'bge-m3-prod', running: true, weight: 100, model: 'BAAI/bge-m3' }],
+    apiUrl: 'http://kgateway.10.4.13.17.nip.io/uat/v1/embeddings',
+    totalTokens: '512.0k',
+    inputTokens: '512.0k',
+    outputTokens: '0',
+    totalCalls: '6,400',
+    successCalls: '6,398',
+    failedCalls: 2,
+    fallbackOn: false,
+    fallbackModels: [],
+    rpmOn: true,
+    rpm: '3000',
+  },
+  {
+    name: 'bge-reranker重排服务',
+    model: 'BAAI/bge-reranker-v2-m3',
+    published: true,
+    publishType: '私有发布',
+    route: '–',
+    cacheOn: false,
+    backend: '内部推理实例',
+    instances: [{ label: 'bge-reranker-prod', running: true, weight: 100, model: 'BAAI/bge-reranker-v2-m3' }],
+    apiUrl: 'http://kgateway.10.4.13.17.nip.io/uat/v1/rerank',
+    totalTokens: '186.0k',
+    inputTokens: '186.0k',
+    outputTokens: '0',
+    totalCalls: '2,150',
+    successCalls: '2,149',
+    failedCalls: 1,
+    fallbackOn: false,
+    fallbackModels: [],
+    rpmOn: true,
+    rpm: '3000',
+  },
 ]
 
 type FilterField = '服务名称' | '调用模型名' | '发布状态'
@@ -184,6 +226,8 @@ const MODEL_OPTIONS = [
   'Qwen2.5-72B-Instruct',
   'Qwen3-32B',
   'DeepSeek-R1-Distill-Qwen-32B',
+  'BAAI/bge-m3',
+  'BAAI/bge-reranker-v2-m3',
 ]
 const PUBLISH_STATUS_OPTIONS = ['已发布', '未发布']
 
@@ -381,6 +425,8 @@ function ServiceCard({ row }: { row: ServiceRow }) {
   }
   const toDetail = () => navigate(`/算力加速平台/在线服务优化/在线服务详情?name=${encodeURIComponent(row.name)}&v=v2`)
   const toEdit = () => navigate(`/算力加速平台/在线服务优化/创建在线服务?name=${encodeURIComponent(row.name)}&v=v2`)
+  const toApiDoc = () =>
+    navigate(`/算力加速平台/在线服务优化/在线服务详情?name=${encodeURIComponent(row.name)}&tab=api&v=v2`)
 
   return (
     <div className="flex flex-col rounded-[8px] border border-[#e6e8eb] bg-white transition-shadow hover:shadow-[0_4px_16px_rgba(0,0,0,0.08)]">
@@ -519,8 +565,25 @@ function ServiceCard({ row }: { row: ServiceRow }) {
         </span>
       </div>
 
-      {/* 底部：快捷操作 */}
-      <div className="mt-4 flex items-center justify-end border-t border-[#f0f0f0] px-5 py-3">
+      {/* 底部：左侧 API 文档快捷入口（仅已发布）+ 右侧快捷操作 */}
+      <div className="mt-4 flex items-center justify-between border-t border-[#f0f0f0] px-5 py-3">
+        {row.published ? (
+          <button
+            type="button"
+            onClick={toApiDoc}
+            title="查看该在线服务的 API 文档"
+            className="inline-flex cursor-pointer items-center gap-[6px] text-[13px] font-medium text-[#166EFF] hover:underline"
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M9 1.5H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V5.5z" />
+              <path d="M9 1.5v4h4" />
+              <path d="M5.8 9.2 4.8 10.2l1 1M10.2 9.2l1 1-1 1" />
+            </svg>
+            <span>API 文档</span>
+          </button>
+        ) : (
+          <span />
+        )}
         <div className="flex shrink-0 items-center gap-3 text-[13px]">
           <a onClick={toEdit} className="text-[#166EFF] cursor-pointer">
             编辑

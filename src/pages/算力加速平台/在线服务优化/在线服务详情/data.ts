@@ -1,3 +1,5 @@
+export type DocCategory = 'chat' | 'responses' | 'messages' | 'embeddings' | 'rerank'
+
 export type Instance = {
   label: string
   running: boolean
@@ -23,6 +25,7 @@ export type ServiceDetail = {
   rpm: string
   backendType: '内部推理服务' | '外部推理服务'
   timeout: string
+  docCategories: DocCategory[]
 }
 
 /* 在线服务 mock 数据（列表 / 详情 / 编辑 三页共享）
@@ -46,6 +49,7 @@ export const DETAILS: Record<string, ServiceDetail> = {
     rpm: '5000',
     backendType: '外部推理服务',
     timeout: '180秒',
+    docCategories: ['chat', 'responses', 'messages'],
   },
   测试外部服务: {
     name: '测试外部服务',
@@ -68,6 +72,7 @@ export const DETAILS: Record<string, ServiceDetail> = {
     rpm: '',
     backendType: '外部推理服务',
     timeout: '180秒',
+    docCategories: ['chat', 'responses'],
   },
   gge: {
     name: 'gge',
@@ -90,6 +95,7 @@ export const DETAILS: Record<string, ServiceDetail> = {
     rpm: '',
     backendType: '内部推理服务',
     timeout: '180秒',
+    docCategories: ['chat'],
   },
   测试外部: {
     name: '测试外部',
@@ -120,6 +126,7 @@ export const DETAILS: Record<string, ServiceDetail> = {
     rpm: '2000',
     backendType: '外部推理服务',
     timeout: '180秒',
+    docCategories: ['chat', 'responses', 'messages'],
   },
   验证缓存设置: {
     name: '验证缓存设置',
@@ -139,6 +146,7 @@ export const DETAILS: Record<string, ServiceDetail> = {
     rpm: '',
     backendType: '内部推理服务',
     timeout: '180秒',
+    docCategories: ['chat', 'messages'],
   },
   '1个服务': {
     name: '1个服务',
@@ -158,6 +166,47 @@ export const DETAILS: Record<string, ServiceDetail> = {
     rpm: '1000',
     backendType: '内部推理服务',
     timeout: '180秒',
+    docCategories: ['chat'],
+  },
+  'bge-m3向量服务': {
+    name: 'bge-m3向量服务',
+    model: 'BAAI/bge-m3',
+    published: true,
+    createdAt: '2026-11-03 10:15:20',
+    publishType: '私有发布',
+    routeOn: false,
+    routeMode: '按权重分发',
+    instances: [{ label: 'bge-m3-prod', running: true, weight: 100 }],
+    cacheOn: false,
+    cacheTime: '60秒',
+    fallbackOn: false,
+    fallbackType: '内部推理服务',
+    fallbackModels: [],
+    rpmOn: true,
+    rpm: '3000',
+    backendType: '内部推理服务',
+    timeout: '60秒',
+    docCategories: ['embeddings'],
+  },
+  'bge-reranker重排服务': {
+    name: 'bge-reranker重排服务',
+    model: 'BAAI/bge-reranker-v2-m3',
+    published: true,
+    createdAt: '2026-11-03 11:02:45',
+    publishType: '私有发布',
+    routeOn: false,
+    routeMode: '按权重分发',
+    instances: [{ label: 'bge-reranker-prod', running: true, weight: 100 }],
+    cacheOn: false,
+    cacheTime: '60秒',
+    fallbackOn: false,
+    fallbackType: '内部推理服务',
+    fallbackModels: [],
+    rpmOn: true,
+    rpm: '3000',
+    backendType: '内部推理服务',
+    timeout: '60秒',
+    docCategories: ['rerank'],
   },
 }
 
