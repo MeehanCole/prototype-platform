@@ -90,6 +90,7 @@ export const FEATURES: Record<string, FeatureDoc> = {
     changes: [
       '升级为必填字段（* 模型调用示例代码），新建时默认为空（0 个），通过「+ 添加示例」按需添加 Chat Completions / Responses / Messages / Embeddings / Rerank；已添加胶囊支持点 × 移除；0 个时展示空状态引导并拦截提交校验',
       '三大类互斥：对话类（Chat Completions / Responses / Messages）可多选 1～3 种；向量类 Embeddings、重排类 Rerank 各自独立单选，与其余大类互斥（下拉中互斥项置灰不可选，移除后可切换大类），编辑已有服务时自动回显已配置类型',
+      '未添加示例时在「+ 添加示例」右侧提示按后端推理引擎实际支持的接口添加（如 KTransformers 仅支持 Chat Completions），添加后不再展示冗余提示',
       '移除冗余的 Linux/MacOS、CMD、PowerShell 环境切换；每种示例添加后自动预填 curl 与 python 两套代码（无需手写两份），支持在带行号的代码框中按需微调、「恢复默认」与一键复制',
       '新增向量与重排示例：Embeddings（/v1/embeddings，OpenAI SDK）、Rerank（/v1/rerank，Python requests）；对话类路径为 {{.AccessURL}}/v1（OpenAI）与 {{.AccessURL}}（Anthropic）',
       '鉴权统一 Authorization: Bearer（Anthropic Python SDK 采用 auth_token），model 字段联动「调用模型名」',

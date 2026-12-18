@@ -1633,7 +1633,7 @@ export default function Page({ __showFeat = true }: { __showFeat?: boolean }) {
                         </div>
                         {docCategories.length === 0 && (
                           <span className="text-[12px] text-[#8c8c8c]">
-                            对话类（Chat Completions / Responses / Messages）可多选 1～3 种；Embeddings、Rerank 各自独立，与对话类互斥
+                            请按后端推理引擎实际支持的接口添加（如 KTransformers 仅支持 Chat Completions）；对话类可多选，Embeddings、Rerank 各自互斥
                           </span>
                         )}
                         <NewTag compact code="F-07" />
