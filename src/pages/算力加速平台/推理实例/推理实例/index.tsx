@@ -9,16 +9,24 @@ import { Building2, Check, CirclePlus, Copy, Cpu, Info, Link2, Pencil, Play, Ref
 import { useSearchParams } from 'react-router-dom'
 import { AppShell, StatusBadge } from './_shared'
 import { DocPanel, DocProvider, FEATURES, NewTag } from './feature-tags'
-import { CreateInferenceService } from './CreateInferenceService'
+import { CreateInferenceService, NATIVE_CMD_TEMPLATES } from './CreateInferenceService'
+import { TemplatePreviewModal } from './ConfigImportModal'
+import {
+  DEFAULT_KT_OPTIONS,
+  OFFICIAL_TEMPLATES,
+  type DeployTemplate,
+  type KtOptionsConfig,
+} from './config-import'
 import { CreateExternalService } from './CreateExternalService'
 import type { ExternalServicePayload } from './CreateExternalService'
 import { ServiceDetail } from './ServiceDetail'
 import { ExternalServiceDetail } from './ExternalServiceDetail'
 import type { DetailService } from './ServiceDetail'
 import { cn } from '@/lib/utils'
+import { listInferenceCandidates, type SelectedImage } from '@/pages/算力加速平台/基础资源/镜像管理/catalog'
 
 type Status = 'off' | 'running'
-type TabKey = 'internal' | 'external'
+type TabKey = 'internal' | 'external' | 'template'
 
 /** 弹性配置（详情页展示用） */
 export interface ElasticDetail {
@@ -49,9 +57,30 @@ interface InferenceService {
   status: Status
   servingId: string
   replicas: string
+  /** 部署场景：中心部署 / 边缘部署 */
+  scene?: '中心部署' | '边缘部署'
+  /** 运行模式：平台托管（Ray）/ 原生部署（K8s Deployment） */
+  runtimeMode?: '平台托管' | '原生部署'
+  /** 原生部署：写入 Deployment 容器的启动命令 */
+  startupCommand?: string
+  /** 原生部署：容器环境变量 */
+  nativeEnvs?: { key: string; value: string }[]
+  /** 平台托管：配置文件（YAML 键值，KTransformer 不用） */
+  configYaml?: string
+  /** 平台托管 + KTransformer：结构化参数 */
+  ktOptions?: KtOptionsConfig
+  /** 平台托管：Head / Worker 环境变量 */
+  headEnvs?: { key: string; value: string }[]
+  workerEnvs?: { key: string; value: string }[]
+  /** 创建时套用的部署模板名（仅作回显） */
+  templateName?: string
   model: string
   modelBranch: string
   framework: string
+  /** 实例使用的推理镜像 */
+  image?: SelectedImage
+  /** 所选规格的系统架构 */
+  specArch?: 'amd64' | 'arm64'
   pool: string
   deployMode: string
   tensorParallel: string
@@ -61,6 +90,25 @@ interface InferenceService {
   network: string
   priority: string
   creator: string
+}
+
+/**
+ * 历史实例的默认推理镜像：按框架取官方镜像中「英伟达 + amd64」的最新版本，
+ * 保证存量卡片进入详情页时也能演示镜像信息分区。
+ */
+function defaultImageOf(framework: string): SelectedImage | undefined {
+  const candidate = listInferenceCandidates('official', { framework, vendor: '英伟达', arch: 'amd64' })[0]
+  if (!candidate) return undefined
+  return {
+    source: 'official',
+    mirrorId: candidate.mirrorId,
+    name: candidate.name,
+    tag: candidate.tag,
+    address: candidate.address,
+    arch: candidate.arch,
+    vendor: candidate.vendor,
+    framework: candidate.framework,
+  }
 }
 
 const SERVICES: InferenceService[] = [
@@ -73,6 +121,7 @@ const SERVICES: InferenceService[] = [
     model: '官方 Qwen3.5-35B-A3B',
     modelBranch: '-',
     framework: 'vLLM',
+    image: defaultImageOf('vLLM'),
     pool: 'nv-h100-gpu（nv-zhanghu-ces...',
     deployMode: '简易模式',
     tensorParallel: 'TP 1',
@@ -92,6 +141,7 @@ const SERVICES: InferenceService[] = [
     model: '官方 Qwen3.5-35B-A3B',
     modelBranch: '-',
     framework: 'vLLM',
+    image: defaultImageOf('vLLM'),
     pool: 'nv-h100-gpu（nv-zhanghu-ces...',
     deployMode: '分布式并行',
     tensorParallel: 'TP 2',
@@ -111,6 +161,7 @@ const SERVICES: InferenceService[] = [
     model: '官方 Qwen2.5-0.5B',
     modelBranch: '-',
     framework: 'vLLM',
+    image: defaultImageOf('vLLM'),
     pool: 'nv-h100-gpu（nv-zhanghu-ces...',
     deployMode: '简易模式',
     tensorParallel: 'TP 1',
@@ -130,6 +181,11 @@ const SERVICES: InferenceService[] = [
     model: '官方 Qwen3.5-35B-A3B',
     modelBranch: '-',
     framework: 'KTransformer',
+    image: defaultImageOf('KTransformer'),
+    ktOptions: { ...DEFAULT_KT_OPTIONS, threadpoolCount: '32', cpuInferMode: 'manual', threadPoolMode: 'manual' },
+    headEnvs: [{ key: 'VLLM_USE_V1', value: '1' }],
+    workerEnvs: [{ key: 'KT_LOG_LEVEL', value: 'INFO' }],
+    templateName: 'KTransformer MoE 混合推理',
     pool: 'nv-h100-gpu（nv-zhanghu-ces...',
     deployMode: '简易模式',
     tensorParallel: 'TP 1',
@@ -149,9 +205,22 @@ const SERVICES: InferenceService[] = [
     model: '官方 Qwen3.5-35B-A3B',
     modelBranch: '-',
     framework: 'vLLM',
+    image: defaultImageOf('vLLM'),
     pool: 'nv-h100-gpu（nv-zhanghu-ceshi）',
     deployMode: '简易模式',
     tensorParallel: 'TP 1',
+    configYaml: [
+      'max-model-len: 16384',
+      'gpu-memory-utilization: 0.92',
+      'enable-prefix-caching: true',
+      'enable-chunked-prefill: true',
+    ].join('\n'),
+    headEnvs: [{ key: 'VLLM_USE_V1', value: '1' }],
+    workerEnvs: [
+      { key: 'VLLM_ATTENTION_BACKEND', value: 'FLASHINFER' },
+      { key: 'NCCL_DEBUG', value: 'WARN' },
+    ],
+    templateName: 'vLLM 生产在线服务',
     elasticMode: '指标模式',
     modelReplicas: '1–4',
     spec: 'Nvidia H100（81559Mi）*1,CPU 32核...',
@@ -168,6 +237,7 @@ const SERVICES: InferenceService[] = [
     model: '官方 DeepSeek-V2-Lite',
     modelBranch: '-',
     framework: 'vLLM',
+    image: defaultImageOf('vLLM'),
     pool: 'nv-h100-gpu（nv-zhanghu-ceshi）',
     deployMode: '分布式并行',
     tensorParallel: 'TP 2',
@@ -177,6 +247,30 @@ const SERVICES: InferenceService[] = [
     network: '无',
     priority: '低',
     creator: 'admin',
+  },
+  {
+    id: 'svc-7',
+    name: 'qwen3-vllm原生部署',
+    status: 'running',
+    servingId: 'serving-nat8v3k2',
+    replicas: '1/1',
+    scene: '中心部署',
+    runtimeMode: '原生部署',
+    model: '官方 Qwen3.5-35B-A3B',
+    modelBranch: '-',
+    framework: 'vLLM',
+    image: defaultImageOf('vLLM'),
+    pool: 'nv-h100-gpu（nv-zhanghu-ceshi）',
+    deployMode: '原生部署',
+    tensorParallel: '-',
+    elasticMode: '-',
+    modelReplicas: '1',
+    spec: 'Nvidia H100（81559Mi）*1,CPU 32核...',
+    network: '无',
+    priority: '低',
+    creator: 'admin',
+    startupCommand: NATIVE_CMD_TEMPLATES.vLLM,
+    nativeEnvs: [{ key: 'VLLM_ATTENTION_BACKEND', value: 'FLASHINFER' }],
   },
 ]
 
@@ -261,6 +355,7 @@ const ELASTIC_OF: Record<string, ElasticDetail> = {
     maxReplicas: '4',
     shrinkWindow: '600 秒',
   },
+  'svc-7': { mode: '常规模式', replicas: '1' },
   'svc-6': {
     mode: '指标模式',
     source: '自定义 PromQL',
@@ -276,13 +371,20 @@ const ELASTIC_OF: Record<string, ElasticDetail> = {
 function toDetail(svc: InferenceService, elasticOverride?: ElasticDetail): DetailService {
   const isVgpu = svc.spec.includes('vGPU')
   const isDual = svc.spec.includes('*2')
+  const scene = svc.scene ?? (svc.id === 'svc-5' ? '边缘部署' : '中心部署')
+  const runtimeMode = svc.runtimeMode ?? '平台托管'
+  const isNative = runtimeMode === '原生部署'
   return {
     id: svc.id,
     name: svc.name,
     status: svc.status,
     servingId: svc.servingId,
     framework: svc.framework,
-    scene: svc.id === 'svc-5' ? '边缘部署' : '中心部署',
+    image: svc.image,
+    scene,
+    runtimeMode,
+    startupCommand: svc.startupCommand,
+    nativeEnvs: svc.nativeEnvs,
     deployMode: svc.deployMode,
     tensorParallel: svc.deployMode === '分布式并行' ? '2' : '1',
     parallel: {
@@ -294,9 +396,23 @@ function toDetail(svc: InferenceService, elasticOverride?: ElasticDetail): Detai
     billing: svc.id === 'svc-2' || svc.id === 'svc-4' ? '包年包月' : '按量付费',
     unitPrice: isVgpu ? 6.2 : isDual ? 33.6 : 16.8,
     sharedMemory: { percent: '25', gi: isDual ? '50.00' : '2.00' },
-    configYaml: 'max-model-len: 16384\nserved-model-name: ' + svc.model.replace(/^官方\s*/, ''),
-    headEnvs: [{ key: 'VLLM_USE_V1', value: '1' }],
-    workerEnvs: svc.deployMode === '分布式并行' ? [{ key: 'NCCL_DEBUG', value: 'INFO' }] : [],
+    // KTransformer 用 ktOptions 而不是 config YAML，二者互斥
+    configYaml: isNative || svc.framework === 'KTransformer'
+      ? undefined
+      : (svc.configYaml ??
+        'max-model-len: 16384\nserved-model-name: ' + svc.model.replace(/^官方\s*/, '')),
+    ktOptions: isNative || svc.framework !== 'KTransformer'
+      ? undefined
+      : (svc.ktOptions ?? DEFAULT_KT_OPTIONS),
+    headEnvs:
+      isNative || svc.framework === 'KTransformer'
+        ? svc.headEnvs
+        : (svc.headEnvs ?? [{ key: 'VLLM_USE_V1', value: '1' }]),
+    workerEnvs: isNative
+      ? undefined
+      : (svc.workerEnvs ??
+        (svc.deployMode === '分布式并行' ? [{ key: 'NCCL_DEBUG', value: 'INFO' }] : [])),
+    templateName: svc.templateName,
     elasticMode: '常规模式',
     modelReplicas: svc.modelReplicas,
     priority: svc.priority,
@@ -314,7 +430,7 @@ function toDetail(svc: InferenceService, elasticOverride?: ElasticDetail): Detai
       cards: isDual ? '2 卡' : '1 卡',
       ratio: isVgpu ? '20%' : '100%',
       memory: isVgpu ? '16311Mi' : '81559Mi',
-      arch: 'amd64',
+      arch: svc.specArch ?? 'amd64',
       cpu: isDual ? '32 核' : '5 核',
       ram: isDual ? '200 Gi' : '200 Gi',
       disk: '30 Gi',
@@ -523,7 +639,7 @@ function ServiceCard({
         className="mt-auto h-8 px-3 flex items-center border-t border-[#f0f1f3]"
         onClick={(e) => e.stopPropagation()}
       >
-        {svc.framework !== 'KTransformer' && (
+        {svc.framework !== 'KTransformer' && svc.runtimeMode !== '原生部署' && (
           <button className="text-[12px] text-[#1668ff] hover:underline">Ray 控制台</button>
         )}
         <div className="ml-auto flex items-center gap-3 text-[12px] text-[#646a73]">
@@ -547,6 +663,87 @@ function ServiceCard({
             删除
           </button>
         </div>
+      </div>
+    </div>
+  )
+}
+
+/** 部署模板卡片：整单运行配置的复用入口 */
+function TemplateCard({
+  tpl,
+  onPreview,
+  onUse,
+  onDelete,
+}: {
+  tpl: DeployTemplate
+  onPreview: () => void
+  onUse: () => void
+  /** 官方模板不可删除 */
+  onDelete?: () => void
+}) {
+  const tagStyle =
+    'inline-flex items-center rounded-[2px] border border-[#e5e6eb] bg-[#f7f8fa] px-1.5 text-[11px] leading-5 text-[#4e5969]'
+  return (
+    <div className="flex flex-col rounded-[2px] border border-[#e5e6eb] bg-white transition-shadow hover:border-[#1668ff] hover:shadow-[0_2px_8px_rgba(0,0,0,0.08)]">
+      <div className="flex items-center gap-2 border-b border-[#f0f1f3] px-3 py-2">
+        <span className="min-w-0 truncate text-[13px] font-medium text-[#1f2329]" title={tpl.name}>
+          {tpl.name}
+        </span>
+        <span
+          className={cn(
+            'ml-auto shrink-0 rounded-[2px] px-1.5 text-[11px] leading-4',
+            tpl.source === 'official'
+              ? 'border border-[#b9d4ff] bg-[#eef4ff] text-[#1668ff]'
+              : 'bg-[#f2f3f5] text-[#4e5969]',
+          )}
+        >
+          {tpl.source === 'official' ? '官方' : '自定义'}
+        </span>
+      </div>
+
+      <div className="px-3 py-2">
+        <p className="line-clamp-2 min-h-[32px] text-[12px] leading-4 text-[#646a73]">
+          {tpl.description || '暂无描述'}
+        </p>
+        <div className="mt-2 flex flex-wrap gap-1">
+          <span className={tagStyle}>{tpl.runtimeMode}</span>
+          <span className={tagStyle}>{tpl.framework}</span>
+          <span className={tagStyle}>{tpl.deployMode ?? '原生部署（单副本）'}</span>
+          {tpl.elasticMode && <span className={tagStyle}>{tpl.elasticMode}</span>}
+          {tpl.tags?.map((tag) => (
+            <span
+              key={tag}
+              className="inline-flex items-center rounded-[2px] border border-[#b9d4ff] bg-[#eef4ff] px-1.5 text-[11px] leading-5 text-[#1668ff]"
+            >
+              {tag}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      <div className="mt-auto flex items-center gap-2 border-t border-[#f0f1f3] px-3 py-1.5 text-[11px] text-[#8f959e]">
+        <span className="min-w-0 truncate">推荐规格：{tpl.recommendedSpec}</span>
+        <span className="ml-auto shrink-0">{tpl.updatedAt}</span>
+      </div>
+
+      <div className="flex items-center gap-3 px-3 pb-2 text-[12px] text-[#4e5969]">
+        <button type="button" onClick={onPreview} className="transition-colors hover:text-[#1668ff]">
+          查看配置
+        </button>
+        <button type="button" onClick={onUse} className="transition-colors hover:text-[#1668ff]">
+          以此创建
+        </button>
+        {onDelete && (
+          <button
+            type="button"
+            onClick={onDelete}
+            className="ml-auto inline-flex items-center gap-1 transition-colors hover:text-[#f53f3f]"
+          >
+            <Trash2 size={11} />
+            删除
+          </button>
+        )}
+        <span className="ml-auto shrink-0 text-[11px] text-[#8f959e]">by {tpl.creator}</span>
       </div>
     </div>
   )
@@ -644,7 +841,7 @@ export default function InferenceServicePage({ __showFeat = false }: { __showFea
 }
 
 function PageBody() {
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const initialView = searchParams.get('view')
   const [view, setView] = useState<
     'list' | 'create' | 'detail' | 'edit' | 'create-external' | 'edit-external' | 'detail-external'
@@ -670,11 +867,36 @@ function PageBody() {
   const [selectedExternalId, setSelectedExternalId] = useState(
     searchParams.get('id') ?? EXTERNAL_SERVICES[0].id,
   )
-  const [tab, setTab] = useState<TabKey>(searchParams.get('tab') === 'external' ? 'external' : 'internal')
+  const [tab, setTab] = useState<TabKey>(() => {
+    const initialTab = searchParams.get('tab')
+    return initialTab === 'external' || initialTab === 'template' ? initialTab : 'internal'
+  })
   const [keyword, setKeyword] = useState('')
+  // 部署模板：官方内置 + 用户在创建页「存为模板」产生的自定义模板
+  const [templates, setTemplates] = useState<DeployTemplate[]>(OFFICIAL_TEMPLATES)
+  const [previewTpl, setPreviewTpl] = useState<DeployTemplate | null>(null)
+  // 「以此创建」带入创建页的模板（一次性，和 URL 上的 ?template= 二选一）
+  const [initialTemplate, setInitialTemplate] = useState<DeployTemplate | undefined>(undefined)
+  const [deleteTplTarget, setDeleteTplTarget] = useState<DeployTemplate | null>(null)
   const [editFrom, setEditFrom] = useState<'list' | 'detail'>('list')
   const [deleteTarget, setDeleteTarget] = useState<InferenceService | null>(null)
   const [deleteExternalTarget, setDeleteExternalTarget] = useState<ExternalInferenceService | null>(null)
+
+  // 从镜像管理带入的预填参数是一次性的：离开创建页时清除，避免下次点「创建」被旧参数干扰
+  const backToList = () => {
+    if (
+      searchParams.has('view') ||
+      searchParams.has('mirrorId') ||
+      searchParams.has('tag') ||
+      searchParams.has('scene') ||
+      searchParams.has('runtime') ||
+      searchParams.has('template')
+    ) {
+      setSearchParams({}, { replace: true })
+    }
+    setInitialTemplate(undefined)
+    setView('list')
+  }
 
   const list = useMemo(() => {
     const kw = keyword.trim().toLowerCase()
@@ -692,6 +914,17 @@ function PageBody() {
         )
       : externalServices
   }, [keyword, externalServices])
+
+  const templateList = useMemo(() => {
+    const kw = keyword.trim().toLowerCase()
+    if (!kw) return templates
+    return templates.filter((t) =>
+      [t.name, t.description, t.framework, t.runtimeMode, ...(t.tags ?? [])]
+        .join(' ')
+        .toLowerCase()
+        .includes(kw),
+    )
+  }, [keyword, templates])
 
   if (view === 'detail') {
     const selected = services.find((s) => s.id === selectedId) ?? services[0]
@@ -746,9 +979,16 @@ function PageBody() {
     return (
       <AppShell>
         <CreateInferenceService
-          onBack={() => setView('list')}
+          onBack={backToList}
+          templates={templates}
+          initialTemplate={initialTemplate}
+          onSaveTemplate={(tpl) => setTemplates((prev) => [tpl, ...prev])}
           onSubmit={(p) => {
             const id = `svc-${Date.now()}`
+            const tplName = p.templateUrlId
+              ? templates.find((t) => t.id === p.templateUrlId)?.name
+              : undefined
+            const isNative = p.runtimeMode === '原生部署'
             const min = p.elastic.minReplicas ?? p.elastic.replicas ?? '1'
             setServices((prev) => [
               ...prev,
@@ -757,15 +997,26 @@ function PageBody() {
                 name: p.name,
                 status: 'running',
                 servingId: `serving-${Math.random().toString(36).slice(2, 9)}`,
-                replicas: `${min}/${min}`,
+                replicas: isNative ? '1/1' : `${min}/${min}`,
+                scene: p.scene,
+                runtimeMode: p.runtimeMode,
+                startupCommand: p.startupCommand,
+                nativeEnvs: p.nativeEnvs,
+                configYaml: p.configYaml,
+                ktOptions: p.ktOptions,
+                headEnvs: p.headEnvs,
+                workerEnvs: p.workerEnvs,
+                templateName: tplName,
                 model: p.model,
                 modelBranch: '-',
                 framework: p.framework,
+                image: p.image,
+                specArch: p.specArch,
                 pool: p.pool,
-                deployMode: p.deployMode,
-                tensorParallel: p.deployMode === '分布式并行' ? 'TP 2' : 'TP 1',
-                elasticMode: p.elasticMode,
-                modelReplicas: p.modelReplicas,
+                deployMode: isNative ? '原生部署' : p.deployMode,
+                tensorParallel: isNative ? '-' : p.deployMode === '分布式并行' ? 'TP 2' : 'TP 1',
+                elasticMode: isNative ? '-' : p.elasticMode,
+                modelReplicas: isNative ? '1' : p.modelReplicas,
                 spec: p.spec,
                 network: '无',
                 priority: p.priority,
@@ -773,7 +1024,7 @@ function PageBody() {
               },
             ])
             setElastics((prev) => ({ ...prev, [id]: p.elastic }))
-            setView('list')
+            backToList()
           }}
         />
       </AppShell>
@@ -834,22 +1085,39 @@ function PageBody() {
         <CreateInferenceService
           mode="edit"
           initial={{ service: target, elastic: elastics[target.id] }}
+          templates={templates}
+          onSaveTemplate={(tpl) => setTemplates((prev) => [tpl, ...prev])}
           onBack={() => setView(editFrom)}
           onSubmit={(p) => {
+            const isNative = p.runtimeMode === '原生部署'
             setServices((prev) =>
               prev.map((s) =>
                 s.id === target.id
                   ? {
                       ...s,
                       name: p.name,
+                      scene: p.scene,
+                      runtimeMode: p.runtimeMode,
+                      startupCommand: p.startupCommand,
+                      nativeEnvs: p.nativeEnvs,
+                      configYaml: p.configYaml,
+                      ktOptions: p.ktOptions,
+                      headEnvs: p.headEnvs,
+                      workerEnvs: p.workerEnvs,
                       model: p.model,
                       framework: p.framework,
+                      image: p.image,
+                      specArch: p.specArch,
                       pool: p.pool,
-                      deployMode: p.deployMode,
-                      tensorParallel: p.deployMode === '分布式并行' ? 'TP 2' : 'TP 1',
+                      deployMode: isNative ? '原生部署' : p.deployMode,
+                      tensorParallel: isNative
+                        ? '-'
+                        : p.deployMode === '分布式并行'
+                          ? 'TP 2'
+                          : 'TP 1',
                       priority: p.priority,
-                      elasticMode: p.elasticMode,
-                      modelReplicas: p.modelReplicas,
+                      elasticMode: isNative ? '-' : p.elasticMode,
+                      modelReplicas: isNative ? '1' : p.modelReplicas,
                       spec: p.spec,
                     }
                   : s,
@@ -883,6 +1151,7 @@ function PageBody() {
           {([
             { key: 'internal', label: '内部推理实例' },
             { key: 'external', label: '外部推理实例' },
+            { key: 'template', label: '部署模板' },
           ] as const).map((t) => (
             <button
               key={t.key}
@@ -901,15 +1170,26 @@ function PageBody() {
 
         {/* 工具栏 */}
         <div className="shrink-0 px-4 py-3 flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setView(tab === 'external' ? 'create-external' : 'create')}
-          className="h-8 px-3 rounded-[2px] bg-[#1668ff] text-white text-[12px] flex items-center gap-1.5 hover:bg-[#3c7eff]"
-        >
-          <CirclePlus size={14} />
-          创建
-        </button>
-        {tab === 'external' && <NewTag code="F-EXTERNAL" compact />}
+        {tab === 'template' ? (
+          <div className="flex items-center gap-2">
+            <span className="text-[12px] text-[#8f959e]">
+              在创建推理实例时可将整套运行配置「存为模板」，供其它实例一键复用
+            </span>
+            <NewTag code="F-TPL" compact />
+          </div>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => setView(tab === 'external' ? 'create-external' : 'create')}
+              className="h-8 px-3 rounded-[2px] bg-[#1668ff] text-white text-[12px] flex items-center gap-1.5 hover:bg-[#3c7eff]"
+            >
+              <CirclePlus size={14} />
+              创建
+            </button>
+            {tab === 'external' && <NewTag code="F-EXTERNAL" compact />}
+          </>
+        )}
 
         <div className="ml-auto flex items-center gap-2">
           <div className="flex items-center h-8 rounded-[2px] border border-[#d9dce3] bg-white overflow-hidden focus-within:border-[#1668ff]">
@@ -962,7 +1242,12 @@ function PageBody() {
                       prev.map((it) => {
                         if (it.id !== svc.id) return it
                         if (it.status === 'running') return { ...it, status: 'off', replicas: '0/0' }
-                        const min = elastics[it.id]?.minReplicas ?? elastics[it.id]?.replicas ?? '1'
+                        const min =
+                          it.runtimeMode === '原生部署'
+                            ? '1'
+                            : (elastics[it.id]?.minReplicas ??
+                              elastics[it.id]?.replicas ??
+                              '1')
                         return { ...it, status: 'running', replicas: `${min}/${min}` }
                       }),
                     )
@@ -974,7 +1259,8 @@ function PageBody() {
           ) : (
             <div className="py-16 text-center text-[12px] text-[#8f959e]">暂无数据</div>
           )
-        ) : externalList.length > 0 ? (
+        ) : tab === 'external' ? (
+          externalList.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4">
             {externalList.map((svc) => (
               <ExternalServiceCard
@@ -993,14 +1279,42 @@ function PageBody() {
               />
             ))}
           </div>
+          ) : (
+            <div className="py-16 text-center text-[12px] text-[#8f959e]">暂无数据</div>
+          )
+        ) : templateList.length > 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
+            {templateList.map((tpl) => (
+              <TemplateCard
+                key={tpl.id}
+                tpl={tpl}
+                onPreview={() => setPreviewTpl(tpl)}
+                onUse={() => {
+                  setInitialTemplate(tpl)
+                  setView('create')
+                }}
+                onDelete={
+                  tpl.source === 'custom' ? () => setDeleteTplTarget(tpl) : undefined
+                }
+              />
+            ))}
+          </div>
         ) : (
-          <div className="py-16 text-center text-[12px] text-[#8f959e]">暂无数据</div>
+          <div className="py-16 text-center text-[12px] text-[#8f959e]">暂无匹配的部署模板</div>
         )}
         </div>
 
         {/* 分页 */}
         <div className="shrink-0 h-12 px-4 border-t border-[#f0f1f3] flex items-center justify-end">
-          <Pagination total={tab === 'internal' ? list.length : externalList.length} />
+          <Pagination
+            total={
+              tab === 'internal'
+                ? list.length
+                : tab === 'external'
+                  ? externalList.length
+                  : templateList.length
+            }
+          />
         </div>
 
         {deleteTarget && (
@@ -1017,6 +1331,31 @@ function PageBody() {
                 return next
               })
               setDeleteTarget(null)
+            }}
+          />
+        )}
+
+        {previewTpl && (
+          <TemplatePreviewModal
+            template={previewTpl}
+            onClose={() => setPreviewTpl(null)}
+            onUse={() => {
+              setInitialTemplate(previewTpl)
+              setPreviewTpl(null)
+              setView('create')
+            }}
+          />
+        )}
+
+        {deleteTplTarget && (
+          <DeleteDialog
+            titleText="部署模板"
+            label={deleteTplTarget.name}
+            onCancel={() => setDeleteTplTarget(null)}
+            onConfirm={() => {
+              const id = deleteTplTarget.id
+              setTemplates((prev) => prev.filter((it) => it.id !== id))
+              setDeleteTplTarget(null)
             }}
           />
         )}

@@ -21,6 +21,8 @@ import { InfoDot, StatusBadge } from './_shared'
 import { cn } from '@/lib/utils'
 
 import type { ElasticDetail } from './index'
+import type { KtOptionsConfig } from './config-import'
+import type { SelectedImage } from '@/pages/算力加速平台/基础资源/镜像管理/catalog'
 
 export interface DetailService {
   /** 弹性配置 */
@@ -30,8 +32,16 @@ export interface DetailService {
   status: 'off' | 'running'
   servingId: string
   framework: string
+  /** 实例使用的推理镜像 */
+  image?: SelectedImage
   /** 部署场景: 中心部署 / 边缘部署 */
   scene: '中心部署' | '边缘部署'
+  /** 运行模式: 平台托管（Ray）/ 原生部署（K8s Deployment） */
+  runtimeMode: '平台托管' | '原生部署'
+  /** 原生部署：写入 Deployment 容器的启动命令 */
+  startupCommand?: string
+  /** 原生部署：容器环境变量 */
+  nativeEnvs?: { key: string; value: string }[]
   /** 部署模式: 简易模式 / 分布式并行 */
   deployMode: string
   /** 模型并行度, 简易模式固定 1 */
@@ -49,6 +59,10 @@ export interface DetailService {
   /** 高级配置: 环境变量 */
   headEnvs?: { key: string; value: string }[]
   workerEnvs?: { key: string; value: string }[]
+  /** 平台托管 + KTransformer: 结构化参数（与 configYaml 互斥） */
+  ktOptions?: KtOptionsConfig
+  /** 创建时套用的部署模板名 */
+  templateName?: string
   /** 弹性模式: 常规模式 / Serverless 模式 */
   elasticMode: string
   /** 模型副本数 */
@@ -319,9 +333,9 @@ function MetricTitle({ children }: { children: ReactNode }) {
 }
 
 /** 资源监控 Tab 内容 */
-function ResourceMonitor({ framework }: { framework: string }) {
-  const isKt = framework === 'KTransformer'
-  const segments = isKt ? ['服务性能'] : ['Ray 集群', 'vLLM']
+function ResourceMonitor({ framework, isNative }: { framework: string; isNative?: boolean }) {
+  const singleSeg = framework === 'KTransformer' || Boolean(isNative)
+  const segments = singleSeg ? ['服务性能'] : ['Ray 集群', 'vLLM']
   const [seg, setSeg] = useState(0)
 
   return (
@@ -360,7 +374,7 @@ function ResourceMonitor({ framework }: { framework: string }) {
         </div>
       </div>
 
-      {isKt ? (
+      {singleSeg ? (
         <div className="mt-3 space-y-4">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div>
@@ -480,6 +494,7 @@ export function ServiceDetail({
 }) {
   const [tab, setTab] = useState(initialTab ?? '基本信息')
   const running = svc.status === 'running'
+  const isNative = svc.runtimeMode === '原生部署'
   const tabs = BASE_TABS
 
   return (
@@ -515,7 +530,11 @@ export function ServiceDetail({
               <Cell label="推理框架" value={svc.framework} />
             </div>
             <div className="flex-1 min-w-0 space-y-2.5">
-              <Cell label="Ray 控制台" link />
+              {isNative ? (
+                <Cell label="运行模式" value="原生部署（K8s Deployment）" />
+              ) : (
+                <Cell label="Ray 控制台" link />
+              )}
               <Cell label="高速网络" value={svc.network} />
               <Cell label="创建人" value={svc.creator} />
             </div>
@@ -577,7 +596,7 @@ export function ServiceDetail({
 
         <div className="px-5 py-1">
         {tab === '资源监控' ? (
-          <ResourceMonitor framework={svc.framework} />
+          <ResourceMonitor framework={svc.framework} isNative={isNative} />
         ) : tab === '容器组' ? (
           <ContainerGroupTab svc={svc} />
         ) : tab === '日志' ? (
@@ -592,7 +611,24 @@ export function ServiceDetail({
               <Row label="实例模型名称">{svc.modelName}</Row>
               <Row label="实例模型版本">{svc.modelVersion}</Row>
               <Row label="实例模型上下文长度">-</Row>
+              {svc.templateName && <Row label="部署模板">{svc.templateName}</Row>}
             </Section>
+
+            {svc.image && (
+              <Section title="镜像信息">
+                <Row label="镜像来源">{svc.image.source === 'official' ? '官方镜像' : '私有镜像'}</Row>
+                <Row label="镜像名称">{svc.image.name}</Row>
+                <Row label="镜像版本">{svc.image.tag}</Row>
+                <Row label="适用框架">{svc.image.framework ?? '-'}</Row>
+                <Row label="系统架构">{svc.image.arch ?? '-'}</Row>
+                <Row label="适用加速卡">{svc.image.vendor ?? '-'}</Row>
+                <Row label="镜像地址">
+                  <code className="break-all rounded-[2px] bg-[#f7f8fa] px-1.5 py-0.5 font-mono text-[11px] text-[#4e5969]">
+                    {svc.image.address}
+                  </code>
+                </Row>
+              </Section>
+            )}
 
             <Section title="调度配置">
               <Row label="负载优先级">
@@ -600,7 +636,7 @@ export function ServiceDetail({
                   {svc.priority}
                 </span>
               </Row>
-              <Row label="组调度">禁用</Row>
+              {!isNative && <Row label="组调度">禁用</Row>}
               <Row label="拓扑感知调度">
                 <div className="leading-7">
                   <div>节点拓扑亲和: 无</div>
@@ -610,7 +646,9 @@ export function ServiceDetail({
               <Row label="指定加速卡调度">未指定</Row>
             </Section>
 
+            {!isNative && (
             <Section title="分布式部署">
+              <Row label="运行模式">平台托管（Ray）</Row>
               <Row label="部署模式">{svc.deployMode}</Row>
               {svc.deployMode === '分布式并行' ? (
                 <Row label="模型并行">
@@ -625,6 +663,7 @@ export function ServiceDetail({
                 <Row label="TP并行">{svc.tensorParallel}</Row>
               )}
             </Section>
+            )}
 
             <Section title="资源与计费">
               <Row label="付费类型">{svc.billing}</Row>
@@ -637,13 +676,82 @@ export function ServiceDetail({
               </Row>
             </Section>
 
-            {(svc.configYaml || svc.headEnvs?.length || svc.workerEnvs?.length) && (
+            {isNative && (
+              <Section title="运行配置">
+                <Row label="运行模式">原生部署（K8s Deployment）</Row>
+                <Row label="容器副本数">1</Row>
+                <Row label="启动命令">
+                  <pre className="max-w-[720px] overflow-x-auto whitespace-pre-wrap break-all rounded-[2px] bg-[#f7f8fa] px-2.5 py-1.5 font-mono text-[11px] leading-5 text-[#4e5969]">
+                    {svc.startupCommand || '-'}
+                  </pre>
+                </Row>
+                <Row label="环境变量">
+                  {svc.nativeEnvs?.length ? (
+                    <div className="space-y-1 py-0.5">
+                      {svc.nativeEnvs.map((r) => (
+                        <div key={r.key} className="flex gap-2">
+                          <code className="rounded-[2px] bg-[#f7f8fa] px-1.5 font-mono text-[11px] text-[#1f2329]">
+                            {r.key}
+                          </code>
+                          <span className="text-[11px] text-[#4e5969]">= {r.value}</span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    '-'
+                  )}
+                </Row>
+              </Section>
+            )}
+
+            {!isNative &&
+              (svc.configYaml ||
+                svc.ktOptions ||
+                svc.headEnvs?.length ||
+                svc.workerEnvs?.length) && (
               <Section title="高级配置">
                 {svc.configYaml && (
                   <Row label="配置文件">
                     <pre className="max-w-[720px] overflow-x-auto whitespace-pre-wrap break-all rounded-[2px] bg-[#f7f8fa] px-2.5 py-1.5 font-mono text-[11px] leading-5 text-[#4e5969]">
                       {svc.configYaml}
                     </pre>
+                  </Row>
+                )}
+                {svc.ktOptions && (
+                  <Row label="KTransformer 参数">
+                    <div className="flex flex-wrap gap-1.5 py-0.5">
+                      {[
+                        { k: '量化方式', v: svc.ktOptions.method },
+                        { k: 'Attention 后端', v: svc.ktOptions.attentionBackend },
+                        { k: 'CPU 推理库', v: svc.ktOptions.cpuinfer || '-' },
+                        {
+                          k: 'CPU 推理模式',
+                          v: svc.ktOptions.cpuInferMode === 'manual' ? '手动' : '自动',
+                        },
+                        { k: '线程池大小', v: svc.ktOptions.threadpoolCount || '按 CPU 核数推导' },
+                        {
+                          k: '线程池模式',
+                          v: svc.ktOptions.threadPoolMode === 'manual' ? '手动' : '自动',
+                        },
+                        { k: 'GPU 专家数', v: svc.ktOptions.gpuExperts || '-' },
+                        {
+                          k: 'GPU 预填充阈值',
+                          v: svc.ktOptions.gpuPrefillTokenThreshold || '-',
+                        },
+                        {
+                          k: '动态专家更新',
+                          v: svc.ktOptions.enableDynamicExpertUpdate ? '已开启' : '已关闭',
+                        },
+                      ].map((it) => (
+                        <span
+                          key={it.k}
+                          className="inline-flex items-center gap-1.5 rounded-[2px] border border-[#e5e6eb] bg-[#f7f8fa] px-1.5 text-[11px] leading-5 text-[#4e5969]"
+                        >
+                          <span className="text-[#8f959e]">{it.k}</span>
+                          <span className="text-[#1f2329]">{it.v}</span>
+                        </span>
+                      ))}
+                    </div>
                   </Row>
                 )}
                 {(svc.headEnvs?.length || svc.workerEnvs?.length) ? (
@@ -673,6 +781,7 @@ export function ServiceDetail({
               </Section>
             )}
 
+            {!isNative && (
             <Section
               title="弹性伸缩"
             >
@@ -729,6 +838,7 @@ export function ServiceDetail({
 
               {svc.elastic.mode === '常规模式' && <Row label="模型副本数">{svc.elastic.replicas}</Row>}
             </Section>
+            )}
 
             <section className="mt-1 pb-4">
               <h3 className="text-[13px] font-semibold text-[#1f2329] leading-8">规格信息</h3>

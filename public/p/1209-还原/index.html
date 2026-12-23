@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>研发协同台 · 迭代工单</title>
+<style>
+:root {
+  --primary: #1677FF;
+  --primary-text: #FFFFFF;
+  --secondary: #13C2C2;
+  --bg: #F5F5F5;
+  --surface: #FFFFFF;
+  --surface-muted: #FAFAFA;
+  --sidebar: #001529;
+  --text: #1F1F1F;
+  --muted: #595959;
+  --border: #D9D9D9;
+  --success: #52C41A;
+  --warning: #FAAD14;
+  --danger: #FF4D4F;
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 8px;
+  --r-btn: 6px;
+  --card-border: 1px solid var(--border);
+  --card-shadow: 0 1px 2px rgba(0,0,0,0.03);
+  --font-heading: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.57;
+  background-color: var(--bg);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+}
+button, input, select { font-family: inherit; font-size: inherit; }
+.badge {
+  display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+  padding: 2px 8px; border-radius: var(--r-sm); font-size: 11.5px; font-weight: 500;
+}
+.badge-dot { width: 6px; height: 6px; border-radius: 50%; }
+.b-prog { background: color-mix(in srgb, var(--primary) 15%, transparent); color: var(--primary); }
+.b-done { background: color-mix(in srgb, var(--success) 15%, transparent); color: var(--success); }
+.b-warn { background: color-mix(in srgb, var(--warning) 16%, transparent); color: var(--warning); }
+.b-p0 { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); }
+.b-p1 { background: color-mix(in srgb, var(--warning) 16%, transparent); color: var(--warning); }
+.b-p2 { background: var(--surface-muted); color: var(--muted); border: 1px solid var(--border); }
+.btn-primary {
+  background: var(--primary); color: var(--primary-text); border: none;
+  border-radius: var(--r-btn); padding: 7px 15px; font-weight: 600; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px; transition: opacity .15s, transform .15s;
+}
+.btn-primary:hover { opacity: 0.9; transform: translateY(-0.5px); }
+.btn-ghost {
+  background: var(--surface); color: var(--text); border: 1px solid var(--border);
+  border-radius: var(--r-btn); padding: 6px 13px; cursor: pointer;
+}
+.btn-ghost:hover { border-color: var(--primary); color: var(--primary); }
+.btn-sm {
+  background: var(--surface); color: var(--text); border: 1px solid var(--border);
+  border-radius: var(--r-sm); padding: 3px 9px; font-size: 12px; cursor: pointer;
+  transition: border-color .15s, color .15s;
+}
+.btn-sm:hover { border-color: var(--primary); color: var(--primary); }
+.modal-mask {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.45);
+  display: none; align-items: center; justify-content: center; z-index: 50; padding: 16px;
+}
+.modal-mask.open { display: flex; }
+.modal-card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg);
+  box-shadow: 0 16px 40px rgba(0,0,0,0.28); width: 100%; max-width: 440px; padding: 20px;
+}
+.modal-head { display: flex; align-items: flex-start; justify-content: space-between; }
+.modal-head h2 { font-size: 16px; font-weight: 600; line-height: 1.4; font-family: var(--font-heading); }
+.modal-head p { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.modal-close {
+  border: none; background: transparent; color: var(--muted); cursor: pointer;
+  width: 24px; height: 24px; display: grid; place-items: center; border-radius: var(--r-sm);
+}
+.modal-close:hover { background: var(--surface-muted); color: var(--text); }
+.field { margin-top: 12px; }
+.field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+.field input, .field select {
+  width: 100%; padding: 8px 10px; border: 1px solid var(--border);
+  border-radius: var(--r-md); background: var(--surface-muted); color: var(--text); outline: none;
+}
+.field input:focus, .field select:focus { border-color: var(--primary); background: var(--surface); }
+.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.err-tip { font-size: 12px; color: var(--danger); margin-top: 4px; display: none; }
+.err-tip.show { display: block; }
+.shell { display: grid; grid-template-columns: 210px 1fr; min-height: 100vh; }
+.sidebar {
+  background: var(--sidebar); border-right: 1px solid var(--border); padding: 16px 12px;
+  display: flex; flex-direction: column; gap: 5px; color: #FFFFFF;
+}
+.brand { display: flex; align-items: center; gap: 8px; padding: 4px 8px 14px; font-weight: 600; font-size: 14.5px; border-bottom: 1px solid rgba(255,255,255,0.10); margin-bottom: 6px; }
+.brand-mark { width: 22px; height: 22px; border-radius: var(--r-sm); background: var(--primary); color: var(--primary-text); display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+.nav-group-label { font-size: 11px; color: rgba(255,255,255,0.42); padding: 10px 10px 4px; letter-spacing: .06em; }
+.nav-item { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: var(--r-md); color: rgba(255,255,255,0.72); font-size: 13px; cursor: pointer; transition: background .15s, color .15s; }
+.nav-item:hover { color: #FFFFFF; background: rgba(255,255,255,0.07); }
+.nav-item.active { background: var(--primary); color: #FFFFFF; font-weight: 600; }
+.nav-item svg { width: 16px; height: 16px; flex-shrink: 0; }
+.side-foot { margin-top: auto; padding: 8px 10px 4px; font-size: 11px; color: rgba(255,255,255,0.72); opacity: 0.6; line-height: 1.6; }
+.main { padding: 20px 24px; min-width: 0; }
+.topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+.topbar h1 { font-size: 20px; font-weight: 600; line-height: 1.25; font-family: var(--font-heading); }
+.topbar p { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.topbar-actions { display: flex; align-items: center; gap: 8px; }
+.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 16px; }
+.kpi { background: var(--surface); border: var(--card-border); border-radius: var(--r-lg); padding: 14px 16px; box-shadow: var(--card-shadow); }
+.kpi-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.kpi-label { font-size: 12px; color: var(--muted); }
+.kpi-icon {
+  width: 26px; height: 26px; border-radius: var(--r-md); display: grid; place-items: center;
+  background: color-mix(in srgb, var(--primary) 10%, transparent); color: var(--primary); flex-shrink: 0;
+}
+.kpi-icon svg { width: 15px; height: 15px; }
+.kpi-icon.teal { background: color-mix(in srgb, var(--secondary) 12%, transparent); color: var(--secondary); }
+.kpi-icon.green { background: color-mix(in srgb, var(--success) 12%, transparent); color: var(--success); }
+.kpi-icon.amber { background: color-mix(in srgb, var(--warning) 14%, transparent); color: var(--warning); }
+.kpi-val { font-size: 24px; font-weight: 600; margin-top: 4px; line-height: 1.3; }
+.kpi-sub { font-size: 12px; color: var(--success); margin-top: 4px; }
+.panel { background: var(--surface); border: var(--card-border); border-radius: var(--r-lg); box-shadow: var(--card-shadow); overflow: hidden; }
+.toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.tabs { display: flex; gap: 4px; }
+.tab { padding: 5px 12px; border-radius: var(--r-md); border: none; background: transparent; color: var(--muted); cursor: pointer; font-size: 13px; }
+.tab:hover { color: var(--primary); }
+.tab.active { background: color-mix(in srgb, var(--primary) 12%, transparent); color: var(--primary); font-weight: 600; }
+.toolbar-right { display: flex; align-items: center; gap: 8px; }
+.search { padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); color: var(--text); width: 226px; outline: none; font-size: 13px; }
+.search:focus { border-color: var(--primary); background: var(--surface); }
+.select { padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); color: var(--text); outline: none; font-size: 13px; cursor: pointer; }
+.select:focus { border-color: var(--primary); }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-size: 12px; font-weight: 500; color: var(--muted); padding: 10px 16px; background: var(--surface-muted); border-bottom: 1px solid var(--border); white-space: nowrap; }
+td { padding: 12px 16px; border-bottom: 1px solid var(--border); font-size: 13.5px; vertical-align: middle; }
+tbody tr:hover { background: var(--surface-muted); }
+tr:last-child td { border-bottom: none; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); }
+.title-cell { font-weight: 500; min-width: 230px; }
+.prog-cell { display: flex; align-items: center; gap: 8px; }
+.bar { width: 76px; height: 6px; border-radius: 3px; background: #F0F0F0; overflow: hidden; }
+.bar > i { display: block; height: 100%; border-radius: 3px; }
+.panel-foot { padding: 10px 16px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; background: var(--surface); }
+.empty { text-align: center; color: var(--muted); padding: 40px 0; font-size: 13px; }
+.toast {
+  position: fixed; top: 24px; left: 50%; transform: translateX(-50%) translateY(-14px);
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md);
+  box-shadow: 0 6px 16px rgba(0,0,0,0.10); padding: 9px 16px; font-size: 13px;
+  display: flex; align-items: center; gap: 8px; opacity: 0; pointer-events: none;
+  transition: opacity .2s, transform .2s; z-index: 80; color: var(--text);
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.toast .badge-dot { background: var(--success); }
+@media (max-width: 1180px) {
+  .kpis { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 900px) {
+  .shell { grid-template-columns: 1fr; }
+  .sidebar { display: none; }
+  .search { width: 160px; }
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-mark">协</span><span>研发协同台</span></div>
+    <div class="nav-group-label">协作</div>
+    <div class="nav-item active">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 12h6"/><path d="M9 16h4"/></svg>
+      <span>需求与工单</span>
+    </div>
+    <div class="nav-item">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5"/><path d="M4 19h16"/><path d="M7 15l4-5 3 3 4-6"/></svg>
+      <span>迭代燃尽图</span>
+    </div>
+    <div class="nav-item">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></svg>
+      <span>发布记录</span>
+    </div>
+    <div class="nav-group-label">配置</div>
+    <div class="nav-item">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h16"/><path d="M4 16h16"/><circle cx="9" cy="8" r="2"/><circle cx="15" cy="16" r="2"/></svg>
+      <span>规范与字段</span>
+    </div>
+    <div class="nav-item">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.2"/><path d="M5 20c1.2-3.6 3.8-5.2 7-5.2s5.8 1.6 7 5.2"/></svg>
+      <span>成员与权限</span>
+    </div>
+    <div class="side-foot">Ant Design 企业中台<br>Design Token v5</div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <div>
+        <h1>11 月双周迭代工单</h1>
+        <p>标准侧栏中台 · 规整表格框线 · 圆角 6px</p>
+      </div>
+      <div class="topbar-actions">
+        <button class="btn-ghost" onclick="toast('已同步最新工单数据')">同步数据</button>
+        <button class="btn-primary" onclick="openModal()">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+          新建工单
+        </button>
+      </div>
+    </div>
+
+    <section class="kpis">
+      <div class="kpi">
+        <div class="kpi-head">
+          <div class="kpi-label">本周期总需求</div>
+          <span class="kpi-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 13h6"/></svg>
+          </span>
+        </div>
+        <div class="kpi-val" id="kpiTotal">8</div>
+        <div class="kpi-sub">较双周均值 +12%</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-head">
+          <div class="kpi-label">按期交付率</div>
+          <span class="kpi-icon green">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M8.5 12.2l2.4 2.4 4.6-4.8"/></svg>
+          </span>
+        </div>
+        <div class="kpi-val" id="kpiRate">37.5%</div>
+        <div class="kpi-sub">连续 3 期达标</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-head">
+          <div class="kpi-label">平均响应耗时</div>
+          <span class="kpi-icon teal">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></svg>
+          </span>
+        </div>
+        <div class="kpi-val">3.6h</div>
+        <div class="kpi-sub" style="color:var(--muted)">中位数 2.1h</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-head">
+          <div class="kpi-label">待评审工单</div>
+          <span class="kpi-icon amber">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.5l8.2 14.5H3.8z"/><path d="M12 10v4"/><path d="M12 16.4v.1"/></svg>
+          </span>
+        </div>
+        <div class="kpi-val" id="kpiWarn">2</div>
+        <div class="kpi-sub" style="color:var(--warning)">需要 24 小时内完成评审</div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="toolbar">
+        <div class="tabs">
+          <button class="tab active" data-tab="all" onclick="setFilter('all')">全部</button>
+          <button class="tab" data-tab="prog" onclick="setFilter('prog')">推进中</button>
+          <button class="tab" data-tab="warn" onclick="setFilter('warn')">待评审</button>
+          <button class="tab" data-tab="done" onclick="setFilter('done')">已上线</button>
+        </div>
+        <div class="toolbar-right">
+          <select class="select" id="priFilter" onchange="setPri(this.value)">
+            <option value="all">全部优先级</option>
+            <option value="P0">P0</option>
+            <option value="P1">P1</option>
+            <option value="P2">P2</option>
+          </select>
+          <input class="search" id="searchInput" placeholder="搜索编号、需求或负责人…" oninput="onSearch(this.value)">
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>编号</th>
+              <th>需求标题</th>
+              <th>优先级</th>
+              <th>负责人</th>
+              <th>状态</th>
+              <th>进度</th>
+              <th>更新</th>
+              <th style="text-align:right">操作</th>
+            </tr>
+          </thead>
+          <tbody id="listBody"></tbody>
+        </table>
+      </div>
+      <div class="panel-foot">
+        <span>共 <span id="countAll">8</span> 条工单 · 当前显示 <span id="countShown">8</span> 条</span>
+        <span>最后同步：今天 11:42</span>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="modal-mask" id="modal" onclick="if(event.target===this)closeModal()">
+  <div class="modal-card">
+    <div class="modal-head">
+      <div>
+        <h2>新建迭代工单</h2>
+        <p>提交后自动进入「待评审」，由负责人排期推进</p>
+      </div>
+      <button class="modal-close" onclick="closeModal()" aria-label="关闭">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="field">
+      <label>需求标题 <span style="color:var(--danger)">*</span></label>
+      <input id="newTitle" placeholder="例如：订单详情页补充物流异常提醒" onkeydown="if(event.key==='Enter')submitItem()">
+      <div class="err-tip" id="titleErr">请填写需求标题</div>
+    </div>
+    <div class="field-row">
+      <div class="field">
+        <label>优先级</label>
+        <select id="newPri">
+          <option>P0</option>
+          <option selected>P1</option>
+          <option>P2</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>负责人</label>
+        <select id="newOwner">
+          <option>林知夏</option>
+          <option>周予安</option>
+          <option>陈默</option>
+          <option>许嘉树</option>
+          <option>沈亦然</option>
+          <option>唐若</option>
+        </select>
+      </div>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:20px;">
+      <button class="btn-ghost" onclick="closeModal()">取消</button>
+      <button class="btn-primary" onclick="submitItem()">创建工单</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"><span class="badge-dot"></span><span id="toastText">操作成功</span></div>
+
+<script>
+const DATA = [
+  { id: "REQ-208", title: "结算页支持企业发票抬头自动回填", owner: "林知夏", pri: "P0", status: "prog", updated: "10 分钟前", pct: 76 },
+  { id: "REQ-207", title: "导出周报 CSV 增加渠道转化归因列", owner: "周予安", pri: "P1", status: "done", updated: "1 小时前", pct: 100 },
+  { id: "REQ-206", title: "移动端权限弹窗文案与拒签兜底优化", owner: "陈默", pri: "P1", status: "warn", updated: "今天 11:20", pct: 45 },
+  { id: "REQ-205", title: "多工作区成员角色批量变更接口联调", owner: "许嘉树", pri: "P2", status: "prog", updated: "昨天 18:40", pct: 62 },
+  { id: "REQ-204", title: "工单看板增加按迭代批次的分组视图", owner: "沈亦然", pri: "P1", status: "warn", updated: "昨天 15:05", pct: 30 },
+  { id: "REQ-203", title: "消息中心补充移动端推送失败重试机制", owner: "顾南", pri: "P2", status: "done", updated: "11-12 09:30", pct: 100 },
+  { id: "REQ-202", title: "数据字典页面支持字段级权限校验", owner: "唐若", pri: "P0", status: "prog", updated: "11-11 17:12", pct: 88 },
+  { id: "REQ-201", title: "登录双因子验证支持备用邮箱找回", owner: "黎舟", pri: "P2", status: "done", updated: "11-10 14:26", pct: 100 }
+];
+
+const STATUS = {
+  prog: { label: "推进中", cls: "b-prog", color: "var(--primary)" },
+  warn: { label: "待评审", cls: "b-warn", color: "var(--warning)" },
+  done: { label: "已上线", cls: "b-done", color: "var(--success)" }
+};
+
+let curFilter = "all";
+let curPri = "all";
+let kw = "";
+
+function statusBadge(s) {
+  const st = STATUS[s];
+  return '<span class="badge ' + st.cls + '"><span class="badge-dot" style="background:' + st.color + '"></span>' + st.label + '</span>';
+}
+
+function priBadge(p) {
+  const cls = p === "P0" ? "b-p0" : p === "P1" ? "b-p1" : "b-p2";
+  return '<span class="badge ' + cls + '">' + p + '</span>';
+}
+
+function filteredData() {
+  return DATA.filter(d =>
+    (curFilter === "all" || d.status === curFilter) &&
+    (curPri === "all" || d.pri === curPri) &&
+    (!kw || d.title.toLowerCase().includes(kw) || d.id.toLowerCase().includes(kw) || d.owner.toLowerCase().includes(kw))
+  );
+}
+
+function setFilter(f) {
+  curFilter = f;
+  document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("active", b.dataset.tab === f));
+  renderList();
+}
+
+function setPri(p) {
+  curPri = p;
+  renderList();
+}
+
+function onSearch(v) {
+  kw = v.trim().toLowerCase();
+  renderList();
+}
+
+function barColor(s) {
+  return s === "done" ? "var(--success)" : s === "warn" ? "var(--warning)" : "var(--primary)";
+}
+
+function renderList() {
+  const rows = filteredData();
+  const body = document.getElementById("listBody");
+  if (!rows.length) {
+    body.innerHTML = '<tr><td colspan="8" class="empty">没有匹配的工单，试试切换筛选条件</td></tr>';
+  } else {
+    body.innerHTML = rows.map(d => {
+      const action = d.status === "done"
+        ? '<span style="color:var(--muted);font-size:12px">已完成</span>'
+        : '<button class="btn-sm" onclick="advance(\'' + d.id + '\')">' + (d.status === "warn" ? "开始推进" : "标记上线") + '</button>';
+      return '<tr>' +
+        '<td class="mono">' + d.id + '</td>' +
+        '<td class="title-cell">' + d.title + '</td>' +
+        '<td>' + priBadge(d.pri) + '</td>' +
+        '<td>' + d.owner + '</td>' +
+        '<td>' + statusBadge(d.status) + '</td>' +
+        '<td><div class="prog-cell"><div class="bar"><i style="width:' + d.pct + '%;background:' + barColor(d.status) + '"></i></div><span class="mono" style="color:var(--muted)">' + d.pct + '%</span></div></td>' +
+        '<td style="color:var(--muted);font-size:12px;white-space:nowrap">' + d.updated + '</td>' +
+        '<td style="text-align:right">' + action + '</td>' +
+      '</tr>';
+    }).join("");
+  }
+  document.getElementById("countAll").textContent = DATA.length;
+  document.getElementById("countShown").textContent = rows.length;
+}
+
+function updateKpis() {
+  const total = DATA.length;
+  const done = DATA.filter(d => d.status === "done").length;
+  const warn = DATA.filter(d => d.status === "warn").length;
+  document.getElementById("kpiTotal").textContent = total;
+  document.getElementById("kpiRate").textContent = (total ? (done / total * 100).toFixed(1) : "0.0") + "%";
+  document.getElementById("kpiWarn").textContent = warn;
+}
+
+function advance(id) {
+  const d = DATA.find(x => x.id === id);
+  if (!d) return;
+  if (d.status === "warn") {
+    d.status = "prog";
+    d.pct = Math.max(d.pct, 45);
+    toast(id + " 已进入推进中");
+  } else if (d.status === "prog") {
+    d.status = "done";
+    d.pct = 100;
+    toast(id + " 已标记为已上线");
+  }
+  d.updated = "刚刚";
+  renderList();
+  updateKpis();
+}
+
+let toastTimer = null;
+function toast(msg) {
+  const el = document.getElementById("toast");
+  document.getElementById("toastText").textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+}
+
+function openModal() {
+  document.getElementById("modal").classList.add("open");
+  document.getElementById("titleErr").classList.remove("show");
+  const inp = document.getElementById("newTitle");
+  inp.style.borderColor = "";
+  inp.value = "";
+  setTimeout(() => inp.focus(), 60);
+}
+
+function closeModal() {
+  document.getElementById("modal").classList.remove("open");
+}
+
+function submitItem() {
+  const inp = document.getElementById("newTitle");
+  const title = inp.value.trim();
+  const err = document.getElementById("titleErr");
+  if (!title) {
+    inp.style.borderColor = "var(--danger)";
+    err.classList.add("show");
+    inp.focus();
+    return;
+  }
+  const pri = document.getElementById("newPri").value;
+  const owner = document.getElementById("newOwner").value;
+  const maxId = DATA.reduce((m, d) => Math.max(m, parseInt(d.id.split("-")[1], 10)), 200);
+  const id = "REQ-" + (maxId + 1);
+  DATA.unshift({ id: id, title: title, owner: owner, pri: pri, status: "warn", updated: "刚刚", pct: 10 });
+  closeModal();
+  setFilter("all");
+  document.getElementById("priFilter").value = "all";
+  curPri = "all";
+  document.getElementById("searchInput").value = "";
+  kw = "";
+  renderList();
+  updateKpis();
+  toast("已创建工单 " + id);
+}
+
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") closeModal();
+});
+
+renderList();
+updateKpis();
+</script>
+</body>
+</html>

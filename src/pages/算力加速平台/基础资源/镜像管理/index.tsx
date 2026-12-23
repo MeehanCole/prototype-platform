@@ -1,150 +1,61 @@
 /**
  * 算力加速平台 - 基础资源 - 镜像管理
  *
- * 1:1 还原设计稿：标题 + 来源 Tab（浅灰底 + 品牌蓝实心胶囊）+ 右侧检索
- * + 四列镜像卡片（图标 / 名称 / 版本 / 大小 / 类型 / 地址 / 双按钮）+ 右下分页。
+ * 1:1 还原设计稿：标题 + 白底面板（Tab 整行 + 独立工具栏 + 四列镜像卡片 + 底部条数/页码跳转）。
+ *
+ * 约定：
+ *   - 面板与卡片配色取自设计稿（Tab 底 #f5f6fa、描边 #e5e6eb）；
+ *   - 品牌蓝统一用 #166eff，与通用件 SearchBar / TablePagination 的 --shell-accent 一致；
+ *   - 检索条与分页复用 src/lib 通用件，不在此处重造控件。
  */
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Check, ChevronDown, Copy, RefreshCw, Search, X } from 'lucide-react'
+import { Check, ChevronDown, Copy, X } from 'lucide-react'
 import { PlatformHeader, SideNav } from './_shared'
+import { SearchBar } from '@/lib/search-bar'
 import { TablePagination } from '@/lib/table-pagination'
 import { DocPanel, DocProvider, FEATURES, NewTag } from './feature-tags'
+import { MirrorDetail } from './MirrorDetail'
 
-/** 设计稿取色：Tab 栏底、卡片描边（品牌蓝 #1b70f5 直接写在类名里） */
-const TABBAR_BG = 'bg-[#f5f6fa]'
-const CARD_BORDER = 'border-[#e0e0e0]'
+import { useNavigate } from 'react-router-dom'
 
-type MirrorSource = 'container' | 'public' | 'private'
+/* ------------------------------- 镜像目录与常量 ------------------------------ */
 
-interface Mirror {
-  id: string
-  name: string
-  version: string
-  size: string
-  arch: string
-  address: string
-  source: MirrorSource
-  /** 私有镜像才有的仓库凭证 */
-  repoAccount?: string
-  repoSecret?: string
-  /** 图标样式：按镜像家族着色 */
-  glyph: 'ubuntu' | 'pytorch' | 'docker' | 'generic'
-}
+import {
+  MIRRORS,
+  PRIVATE_REPO_ACCOUNT,
+  PRIVATE_REPO_SECRET,
+  getTagArch,
+  getTagVendor,
+} from './catalog'
+
+/** 类型对外再导出：详情页等兄弟模块仍可从 './index' 取类型 */
+export type { MirrorSource, GlyphKind, MirrorTag, Mirror } from './catalog'
+import type { GlyphKind, MirrorSource, MirrorTag, Mirror } from './catalog'
 
 const TABS: { key: MirrorSource; label: string }[] = [
   { key: 'container', label: '容器镜像' },
-  { key: 'public', label: '主机镜像' },
+  { key: 'host', label: '主机镜像' },
+  { key: 'inference', label: '推理镜像' },
   { key: 'private', label: '私有镜像' },
 ]
 
-const MIRRORS: Mirror[] = [
-  {
-    id: 'm-ubuntu',
-    name: 'ubuntu',
-    version: '22.04.5-LTS-amd64',
-    size: '634.06 MB',
-    arch: 'amd64',
-    address: 'harbor.10.102.78.254.nip.io/public-ai-infra-vm/ubuntu:22.04.5-LTS-amd64',
-    source: 'container',
-    glyph: 'ubuntu',
-  },
-  {
-    id: 'm-pytorch',
-    name: 'pytorch',
-    version: '2.1.0-py310-cu121-ubuntu22.04',
-    size: '8.42 GB',
-    arch: 'amd64',
-    address: 'harbor.10.102.78.254.nip.io/public-ai-infra-vm/pytorch:2.1.0-py310-cu121',
-    source: 'container',
-    glyph: 'pytorch',
-  },
-  {
-    id: 'm-cuda',
-    name: 'cuda',
-    version: '12.1.1-cudnn8-devel-ubuntu22.04',
-    size: '6.28 GB',
-    arch: 'amd64',
-    address: 'harbor.10.102.78.254.nip.io/public-ai-infra-vm/cuda:12.1.1-devel',
-    source: 'container',
-    glyph: 'generic',
-  },
-  {
-    id: 'm-nginx',
-    name: 'nginx',
-    version: '1.25.3-alpine',
-    size: '48.72 MB',
-    arch: 'amd64',
-    address: 'harbor.10.102.78.254.nip.io/public-ai-infra-vm/nginx:1.25.3-alpine',
-    source: 'container',
-    glyph: 'docker',
-  },
-  {
-    id: 'm-ubuntu2',
-    name: 'ubuntu-dev',
-    version: '20.04-cann8.0-py38',
-    size: '3.18 GB',
-    arch: 'amd64',
-    address: 'harbor.10.102.78.254.nip.io/public-ai-infra-vm/ubuntu-dev:20.04-cann8.0',
-    source: 'container',
-    glyph: 'ubuntu',
-  },
-  {
-    id: 'm-busybox',
-    name: 'busybox',
-    version: '1.36.1-glibc',
-    size: '4.26 MB',
-    arch: 'arm64',
-    address: 'harbor.10.102.78.254.nip.io/public-ai-infra-vm/busybox:1.36.1-glibc',
-    source: 'container',
-    glyph: 'docker',
-  },
-  {
-    id: 'm-vllm',
-    name: 'vllm',
-    version: '0.6.3-py310-cu121-ubuntu22.04',
-    size: '12.84 GB',
-    arch: 'amd64',
-    address: 'harbor.10.102.78.254.nip.io/public-ai-infra-vm/vllm:0.6.3',
-    source: 'public',
-    glyph: 'generic',
-  },
-  {
-    id: 'm-ray',
-    name: 'ray',
-    version: '2.9.3-py310-cu121',
-    size: '9.16 GB',
-    arch: 'arm64',
-    address: 'harbor.10.102.78.254.nip.io/public-ai-infra-vm/ray:2.9.3',
-    source: 'public',
-    glyph: 'generic',
-  },
-  {
-    id: 'm-custom-pt',
-    name: 'pytorch',
-    version: '2.1.0-3.9-ascend910b-ubuntu20.04-arm64-container-mgql4rkh-20261119115026',
-    size: '18.46 GB',
-    arch: 'arm64',
-    address:
-      'harbor.10.102.78.254.nip.io/new-test/pytorch:2.1.0-3.9-ascend910b-ubuntu20.04-arm64-container-mgql4rkh-20261119115026',
-    source: 'private',
-    repoAccount: 'robot$new-test+default-robot',
-    repoSecret: '******',
-    glyph: 'pytorch',
-  },
-  {
-    id: 'm-custom-ub',
-    name: 'ubuntu-custom',
-    version: '22.04-cann8.0-torch2.1',
-    size: '2.36 GB',
-    arch: 'arm64',
-    address: 'harbor.10.102.78.254.nip.io/new-test/ubuntu-custom:22.04-cann8.0',
-    source: 'private',
-    repoAccount: 'robot$new-test+default-robot',
-    repoSecret: '******',
-    glyph: 'ubuntu',
-  },
-]
+/** 卡片主按钮文案：按镜像分类决定「创建 X 实例」 */
+const CREATE_INSTANCE_LABEL: Record<MirrorSource, string> = {
+  container: '创建容器实例',
+  host: '创建主机实例',
+  inference: '创建推理实例',
+  private: '创建容器实例',
+}
+
+/** 创建成功提示中的实例类型名 */
+const INSTANCE_NOUN: Record<MirrorSource, string> = {
+  container: '容器实例',
+  host: '主机实例',
+  inference: '推理实例',
+  private: '容器实例',
+}
+
 
 /** 每页条数选项：与参考稿的 Element Plus 分页一致 */
 const PAGE_SIZE_OPTIONS = [10, 20, 50]
@@ -152,183 +63,315 @@ const PAGE_SIZE_OPTIONS = [10, 20, 50]
 /* --------------------------------- 图标 ---------------------------------- */
 
 /**
- * 镜像家族图标：40×40 画布，纯 SVG 绘制。
- * 参考稿中所有卡片图标统一为同一种蓝色（#1688C6），仅轮廓不同，
- * 因此这里只保留家族轮廓差异，颜色收敛为一个蓝色。
+ * 镜像家族图标：64×64 彩色官方标志（多色 fill）。
+ * 设计稿里容器/主机镜像展示的是各框架的官方彩色 logo，而非统一单色轮廓。
  */
-const GLYPH_BLUE = '#1688C6'
-
-function MirrorGlyph({ kind }: { kind: Mirror['glyph'] }) {
-  if (kind === 'ubuntu') {
+function MirrorGlyph({ kind }: { kind: GlyphKind }) {
+  if (kind === 'miniconda') {
+    // 绿色开口环 + 左上散落的粒子（Anaconda / Miniconda）
     return (
-      <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden>
-        <circle cx="20" cy="20" r="13" fill="none" stroke={GLYPH_BLUE} strokeWidth="2.6" />
-        <circle cx="20" cy="20" r="3.8" fill={GLYPH_BLUE} />
-        <circle cx="31.6" cy="25" r="3" fill={GLYPH_BLUE} />
-        <circle cx="31.6" cy="15" r="3" fill={GLYPH_BLUE} />
-        <circle cx="11.4" cy="10" r="3" fill={GLYPH_BLUE} />
-      </svg>
-    )
-  }
-  if (kind === 'pytorch') {
-    return (
-      <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden>
-        <circle cx="20" cy="23" r="10" fill="none" stroke={GLYPH_BLUE} strokeWidth="2.6" />
-        <path d="M22 5.5v7" stroke={GLYPH_BLUE} strokeWidth="2.6" strokeLinecap="round" />
-        <circle cx="22" cy="6" r="2" fill={GLYPH_BLUE} />
-      </svg>
-    )
-  }
-  if (kind === 'docker') {
-    return (
-      <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden>
-        <g fill={GLYPH_BLUE}>
-          <rect x="7" y="15" width="6" height="5" rx="0.6" />
-          <rect x="14" y="15" width="6" height="5" rx="0.6" />
-          <rect x="21" y="15" width="6" height="5" rx="0.6" />
-          <rect x="14" y="9.4" width="6" height="5" rx="0.6" />
-          <rect x="21" y="9.4" width="6" height="5" rx="0.6" />
-        </g>
+      <svg width="64" height="64" viewBox="0 0 64 64" aria-hidden>
+        {/* 主体开口环：从 150° 顺时针到 300°，缺口留在左上 */}
         <path
-          d="M4 22h28c0 4.6-4.2 8.4-11.4 8.4C11.6 30.4 6.6 27 4 22Z"
-          fill={GLYPH_BLUE}
+          d="M20 18.5A19 19 0 1 1 17.5 44"
+          fill="none"
+          stroke="#43B02A"
+          strokeWidth="6.5"
+          strokeLinecap="round"
         />
+        {/* 缺口处的粒子：由大到小的三角形与圆点 */}
+        <g fill="#43B02A">
+          <path d="M19 16 13.6 21.4 12 14.2Z" />
+          <path d="M25.5 12.4 22 7.6 29.2 7.4Z" />
+          <circle cx="9.6" cy="27.2" r="2.2" />
+          <circle cx="33.4" cy="8.6" r="1.6" />
+          <circle cx="13.4" cy="9.4" r="1.3" />
+        </g>
+        {/* 环内高光，模拟设计稿的浅绿内圈 */}
+        <circle cx="33" cy="34" r="12" fill="none" stroke="#43B02A" strokeWidth="1.6" opacity="0.35" />
       </svg>
     )
   }
+
+  if (kind === 'tensorflow') {
+    // 橙色立体 TF 字母块（白底，无背景六边形）
+    return (
+      <svg width="64" height="64" viewBox="0 0 64 64" aria-hidden>
+        {/* 顶面 */}
+        <g fill="#FFA800">
+          <path d="M30 5 11 15.9l7.6 4.4L30 14.2Z" />
+          <path d="M34 5 53 15.9l-7.6 4.4L34 14.2Z" />
+          <path d="M30 14.2 34 14.2 34 24.2 30 24.2Z" />
+        </g>
+        {/* 左侧面（亮橙） */}
+        <g fill="#FF6F00">
+          <path d="M28.6 24.6 11 14.4v23.2l17.6 10.2Z" />
+          <path d="M18.6 41.6 28.6 47.4v9.8l-10-5.8Z" />
+        </g>
+        {/* 右侧面（暗橙） */}
+        <g fill="#E65100">
+          <path d="M35.4 24.6 53 14.4v23.2L35.4 47.8Z" />
+          <path d="M35.4 32.8 46 38.9v9.8l-10.6-6.1Z" />
+        </g>
+      </svg>
+    )
+  }
+
+  if (kind === 'docker') {
+    // 蓝色鲸鱼 + 三层集装箱（左脸、白眼睛、圆润腹部、右侧尾鳍）
+    return (
+      <svg width="64" height="64" viewBox="0 0 64 64" aria-hidden>
+        <g fill="#099CEC">
+          {/* 底层 5 个 */}
+          <rect x="11" y="30" width="8" height="8" rx="0.8" />
+          <rect x="20.5" y="30" width="8" height="8" rx="0.8" />
+          <rect x="30" y="30" width="8" height="8" rx="0.8" />
+          <rect x="39.5" y="30" width="8" height="8" rx="0.8" />
+          {/* 中层 3 个 */}
+          <rect x="20.5" y="21" width="8" height="8" rx="0.8" />
+          <rect x="30" y="21" width="8" height="8" rx="0.8" />
+          <rect x="39.5" y="21" width="8" height="8" rx="0.8" />
+          {/* 顶层 1 个 */}
+          <rect x="30" y="12" width="8" height="8" rx="0.8" />
+        </g>
+        {/* 鲸鱼身体：左侧圆头，右侧收窄 */}
+        <path
+          d="M7 39.4h48.2c1.2 0 1.9.6 1.6 1.8-2.4 8.6-10.2 15.2-21 15.2H22.4C12.9 56.4 5.8 49.6 4.4 41.6c-.2-1.3.8-2.2 2.6-2.2Z"
+          fill="#1D91D0"
+        />
+        {/* 尾鳍：实心弯钩 */}
+        <path
+          d="M54.6 40.6c2.8 0 5.4.8 6.9 2.6.7.9.2 2-1 2.2-1.9.3-3.3-.3-4.6-1.2 1.2 2 1.3 3.9.3 5.5-.6 1-1.8 1-2.3 0-1-1.9-1-4.1-.6-6.3.2-1.6.7-2.8 1.3-2.8Z"
+          fill="#1D91D0"
+        />
+        {/* 眼睛 */}
+        <circle cx="17.5" cy="45.6" r="2.6" fill="#FFFFFF" />
+      </svg>
+    )
+  }
+
+  // ubuntu：橙红圆 + 白色「友谊之环」
   return (
-    <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden>
-      <rect x="6" y="9" width="28" height="10" rx="2" fill="none" stroke={GLYPH_BLUE} strokeWidth="2.6" />
-      <rect x="6" y="22" width="28" height="10" rx="2" fill="none" stroke={GLYPH_BLUE} strokeWidth="2.6" />
+    <svg width="64" height="64" viewBox="0 0 64 64" aria-hidden>
+      <circle cx="32" cy="32" r="28" fill="#E95420" />
+      {/* 白色空心环 */}
+      <circle cx="32" cy="32" r="13.4" fill="none" stroke="#FFFFFF" strokeWidth="6.2" />
+      {/* 三个节点：白点 + 橙红描边，压在环上形成分断 */}
+      <g>
+        <circle cx="18.6" cy="32" r="5" fill="#FFFFFF" stroke="#E95420" strokeWidth="2.2" />
+        <circle cx="38.7" cy="20.4" r="5" fill="#FFFFFF" stroke="#E95420" strokeWidth="2.2" />
+        <circle cx="38.7" cy="43.6" r="5" fill="#FFFFFF" stroke="#E95420" strokeWidth="2.2" />
+      </g>
     </svg>
   )
 }
 
 /* -------------------------------- 小组件 --------------------------------- */
 
-/** 卡片主体里的一行「标签：值」 */
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex min-w-0 items-baseline gap-1 text-[13px] leading-5 text-[#8a8f99]">
-      <span className="shrink-0">{label}：</span>
-      <span className="min-w-0 flex-1 truncate text-[#1f2329]">{children}</span>
-    </div>
-  )
-}
+const CHIP_BLUE = 'bg-[#2470f0]'
+const CHIP_ORANGE = 'bg-[#e6a23c]'
+const CHIP_PURPLE = 'bg-[#6e56cf]'
 
-/** 架构标签：小号浅蓝底 */
-function ArchTag({ children }: { children: ReactNode }) {
+/** 实心小标签：框架（紫）/ 架构（蓝）/ 厂商（橙） */
+function Chip({ tone, children }: { tone: 'blue' | 'orange' | 'purple'; children: ReactNode }) {
+  const bg = tone === 'blue' ? CHIP_BLUE : tone === 'orange' ? CHIP_ORANGE : CHIP_PURPLE
   return (
-    <span className="inline-flex h-[17px] items-center rounded-[2px] bg-[#ecf5ff] px-1.5 text-[11px] leading-none text-[#409eff]">
+    <span
+      className={`inline-flex h-[18px] shrink-0 items-center rounded-[2px] px-1.5 text-[11px] leading-none text-white ${bg}`}
+    >
       {children}
     </span>
   )
 }
 
-/** 卡片底部按钮：主按钮实心蓝，次按钮描边 */
+/** 卡片底部按钮：主按钮实心蓝，其余均为蓝描边蓝字 */
 function CardButton({
   tone,
   onClick,
   children,
 }: {
-  tone: 'primary' | 'ghost' | 'danger'
+  tone: 'primary' | 'outline'
   onClick: () => void
   children: ReactNode
 }) {
   const base =
-    'flex h-[36px] flex-1 items-center justify-center rounded-[2px] text-[13px] leading-none transition-colors'
+    'flex h-[32px] flex-1 items-center justify-center rounded-[4px] text-[13px] leading-none transition-colors'
   if (tone === 'primary') {
     return (
       <button
         type="button"
         onClick={onClick}
-        className={`${base} bg-[#1b70f5] text-white hover:bg-[#1560d8]`}
+        className={`${base} bg-[#166eff] text-white hover:bg-[#0d5ce0]`}
       >
         {children}
       </button>
     )
   }
-  if (tone === 'danger') {
-    return (
-      <button
-        type="button"
-        onClick={onClick}
-        className={`${base} border border-[#f5c2c0] bg-white text-[#f53f3f] hover:border-[#f53f3f]`}
-      >
-        {children}
-      </button>
-    )
-  }
-  // 参考稿里的「详情」是浅蓝描边 + 蓝色文字，而非灰色描边
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`${base} border border-[#b3cbfb] bg-white text-[#598bf7] hover:border-[#598bf7] hover:bg-[#f2f7ff]`}
+      className={`${base} border border-[#409eff] bg-white text-[#166eff] hover:bg-[#ecf5ff]`}
     >
       {children}
     </button>
   )
 }
 
-/** 镜像卡片 */
+/** 复制小按钮（inline 模式用于推送命令弹窗，贴在命令尾部） */
+function CopyButton({
+  text,
+  onCopied,
+  inline = false,
+}: {
+  text: string
+  onCopied: () => void
+  inline?: boolean
+}) {
+  const [done, setDone] = useState(false)
+  const size = inline ? 14 : 13
+  return (
+    <button
+      type="button"
+      aria-label="复制"
+      title="复制"
+      onClick={() => {
+        void navigator.clipboard?.writeText(text)
+        setDone(true)
+        onCopied()
+        window.setTimeout(() => setDone(false), 1400)
+      }}
+      className={
+        inline
+          ? 'ml-1.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-[2px] align-middle text-[#409eff] transition-colors hover:bg-[#ecf5ff] hover:text-[#166eff]'
+          : 'flex h-5 w-5 shrink-0 items-center justify-center rounded-[2px] text-[#166eff] transition-colors hover:bg-[#e8f0ff]'
+      }
+    >
+      {done ? <Check size={size} aria-hidden /> : <Copy size={size} aria-hidden />}
+    </button>
+  )
+}
+
+/** 黄色感叹号警示图标（推送命令「注意」提示前） */
+function WarningTriangleIcon() {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      aria-hidden
+      className="mr-1 inline-block h-[14px] w-[14px] shrink-0 -translate-y-[1px] align-middle"
+    >
+      <path
+        d="M8 1.6 15 14.2H1L8 1.6Z"
+        fill="#fadb14"
+        stroke="#d4a017"
+        strokeWidth="1"
+        strokeLinejoin="round"
+      />
+      <path d="M8 6v4.1" stroke="#1f2329" strokeWidth="1.5" strokeLinecap="round" />
+      <circle cx="8" cy="12.3" r="0.9" fill="#1f2329" />
+    </svg>
+  )
+}
+
+/** 行内命令：浅灰药丸底 + 末尾内联复制按钮（长命令自动换行仍保持药丸背景） */
+function InlineCommand({ command, onCopied }: { command: string; onCopied: () => void }) {
+  return (
+    <div className="leading-[26px]">
+      <code className="box-decoration-clone rounded-[3px] bg-[#f4f5f7] px-1.5 py-[2px] font-mono text-[13px] text-[#303133]">
+        {command}
+      </code>
+      <CopyButton text={command} onCopied={onCopied} inline />
+    </div>
+  )
+}
+
+/* -------------------------------- 镜像卡片 -------------------------------- */
+
 function MirrorCard({
   mirror,
+  showFeat,
   onDetail,
   onCreateInstance,
   onDelete,
 }: {
   mirror: Mirror
-  onDetail: () => void
-  onCreateInstance: () => void
+  showFeat: boolean
+  onDetail: (tag: MirrorTag) => void
+  onCreateInstance: (tag: MirrorTag) => void
   onDelete: () => void
 }) {
+  const [tagIdx, setTagIdx] = useState(0)
+  const [open, setOpen] = useState(false)
+  const boxRef = useRef<HTMLDivElement>(null)
   const isPrivate = mirror.source === 'private'
-  const [tagOpen, setTagOpen] = useState(false)
+  const tag = mirror.tags[Math.min(tagIdx, mirror.tags.length - 1)] ?? mirror.tags[0]
+  // 元数据按「当前选中的 tag」解析：版本级 > 镜像级，缺失即展示 -
+  const tagArch = getTagArch(mirror, tag)
+  const tagVendor = getTagVendor(mirror, tag)
+  const hasMeta = Boolean(mirror.framework || tagArch || tagVendor)
 
-  const tagOptions = Array.from(
-    new Set(
-      [
-        mirror.version,
-        ...MIRRORS.filter((item) => item.name === mirror.name).map((item) => item.version),
-      ].filter(Boolean),
-    ),
-  )
+  // 点击外部 / Esc 关闭 tag 下拉
+  useEffect(() => {
+    if (!open) return
+    const onDown = (event: MouseEvent) => {
+      if (!boxRef.current?.contains(event.target as Node)) setOpen(false)
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
 
   return (
-    <article
-      className={`flex flex-col rounded-b-[2px] border-x border-b ${CARD_BORDER} bg-white shadow-[0_2px_8px_rgba(0,0,0,0.08)] transition-shadow hover:shadow-[0_4px_14px_rgba(0,0,0,0.12)]`}
-    >
-      {/* icon + name + image tag dropdown */}
-      <div className="flex flex-col items-center px-4 pt-4">
+    <article className="flex min-w-0 flex-col rounded-[4px] border border-[#e5e6eb] bg-white px-4 pb-4 pt-5 shadow-[0_2px_12px_rgba(0,0,0,0.05)] transition-shadow hover:shadow-[0_4px_16px_rgba(0,0,0,0.10)]">
+      {/* 图标 + 名称 + tag 下拉 */}
+      <div className="flex w-full min-w-0 flex-col items-center">
         <MirrorGlyph kind={mirror.glyph} />
-        <h3
-          className="mt-2.5 w-full truncate text-center text-[15px] font-medium leading-6 text-[#1f2329]"
-          title={mirror.name}
-        >
-          {mirror.name}
-        </h3>
-        <div className="relative mt-0.5 w-full">
+        <div className="mt-3 flex w-full items-center justify-center gap-1.5">
+          <h3 className="min-w-0 truncate text-[13px] leading-5 text-[#409eff]" title={mirror.name}>
+            {mirror.name}
+          </h3>
+          {showFeat && mirror.id === MIRRORS[0].id && <NewTag code="F-CARD" compact />}
+        </div>
+
+        {/* 名称与 tag 下拉之间的分隔线 */}
+        <div className="my-2.5 h-px w-full bg-[#f0f2f5]" />
+
+        <div ref={boxRef} className="relative w-full min-w-0">
           <button
             type="button"
-            onClick={() => setTagOpen((value) => !value)}
-            className="mx-auto flex h-[22px] max-w-full items-center gap-1 rounded-[2px] border border-[#e0e0e0] bg-white px-1.5 text-[12px] leading-none text-[#8a8f99] transition-colors hover:border-[#1b70f5] hover:text-[#1b70f5]"
-            title={mirror.version}
-            aria-label={`镜像 tag：${mirror.version}`}
+            onClick={() => setOpen((value) => !value)}
+            aria-expanded={open}
+            aria-label={`镜像 tag：${tag.tag}`}
+            className="box-border flex h-8 w-full min-w-0 items-center justify-between gap-2 overflow-hidden rounded-[4px] border border-[#dcdfe6] bg-white px-2.5 text-[12px] leading-none text-[#606266] transition-colors hover:border-[#409eff]"
           >
-            <span className="truncate">{mirror.version}</span>
-            <ChevronDown size={11} className="shrink-0 text-[#a8adb7]" aria-hidden />
+            <span className="min-w-0 flex-1 truncate text-left">{tag.tag}</span>
+            <ChevronDown
+              size={12}
+              aria-hidden
+              className={`shrink-0 text-[#909399] transition-transform ${open ? 'rotate-180' : ''}`}
+            />
           </button>
-          {tagOpen && (
-            <div className="absolute left-1/2 top-full z-20 mt-1 w-[220px] -translate-x-1/2 rounded-[2px] border border-[#e5e6eb] bg-white py-1 shadow-[0_4px_14px_rgba(0,0,0,0.12)]">
-              {tagOptions.map((tag) => (
+          {open && (
+            <div className="absolute left-0 top-full z-30 mt-1 max-h-[168px] w-full overflow-y-auto rounded-[4px] border border-[#e5e6eb] bg-white py-1 shadow-[0_4px_14px_rgba(0,0,0,0.12)]">
+              {mirror.tags.map((item, index) => (
                 <button
-                  key={tag}
+                  key={item.tag}
                   type="button"
-                  onClick={() => setTagOpen(false)}
-                  className="block w-full truncate px-3 py-1.5 text-left text-[12px] leading-5 text-[#4e5969] hover:bg-[#f2f7ff] hover:text-[#1b70f5]"
+                  onClick={() => {
+                    setTagIdx(index)
+                    setOpen(false)
+                  }}
+                  className={`block w-full break-all px-3 py-1.5 text-left text-[12px] leading-[18px] transition-colors hover:bg-[#ecf5ff] ${
+                    index === tagIdx ? 'text-[#166eff]' : 'text-[#606266]'
+                  }`}
                 >
-                  {tag}
+                  {item.tag}
                 </button>
               ))}
             </div>
@@ -337,47 +380,43 @@ function MirrorCard({
       </div>
 
       {/* 元信息 */}
-      <div className="flex flex-col gap-1.5 px-4 pt-3">
-        <Field label="镜像大小">{mirror.size}</Field>
-        <div className="flex min-w-0 items-baseline gap-1 text-[13px] leading-5 text-[#8a8f99]">
-          <span className="shrink-0">镜像类型：</span>
-          <ArchTag>{mirror.arch}</ArchTag>
+      <div className="flex flex-col gap-1.5 pt-3 text-[12px] leading-[18px] text-[#606266]">
+        <div className="flex items-baseline gap-1">
+          <span className="shrink-0 text-[#909399]">镜像大小：</span>
+          <span className="min-w-0 text-[#303133]">{tag.size}</span>
         </div>
-        {isPrivate && (
-          <>
-            <Field label="镜像仓库账号">{mirror.repoAccount}</Field>
-            <Field label="镜像仓库密钥">{mirror.repoSecret}</Field>
-          </>
-        )}
-        <div className="flex min-w-0 items-baseline gap-1 text-[13px] leading-5 text-[#8a8f99]">
-          <span className="shrink-0">镜像地址：</span>
-          <span
-            className="min-w-0 flex-1 truncate text-[#1f2329]"
-            title={mirror.address}
-          >
-            {mirror.address}
-          </span>
+        <div className="flex flex-wrap items-center gap-1">
+          <span className="shrink-0 text-[#909399]">镜像类型：</span>
+          {mirror.framework && <Chip tone="purple">{mirror.framework}</Chip>}
+          {tagArch && <Chip tone="blue">{tagArch}</Chip>}
+          {tagVendor && <Chip tone="orange">{tagVendor}</Chip>}
+          {!hasMeta && <span className="text-[#909399]">-</span>}
+          {showFeat && mirror.id === 'm-inference-vllm' && <NewTag code="F-MIRROR-META" compact />}
         </div>
+        <p className="break-all text-[#303133]">
+          <span className="text-[#909399]">镜像地址：</span>
+          {tag.address}
+        </p>
       </div>
 
       {/* 操作 */}
-      <div className="mt-auto flex items-center gap-2 px-4 pb-4 pt-3">
+      <div className="mt-auto flex items-center gap-2.5 pt-4">
         {isPrivate ? (
           <>
-            <CardButton tone="ghost" onClick={onDetail}>
-              详情
+            <CardButton tone="outline" onClick={() => onDetail(tag)}>
+              详 情
             </CardButton>
-            <CardButton tone="danger" onClick={onDelete}>
-              删除
+            <CardButton tone="outline" onClick={onDelete}>
+              删 除
             </CardButton>
           </>
         ) : (
           <>
-            <CardButton tone="primary" onClick={onCreateInstance}>
-              创建主机实例
+            <CardButton tone="primary" onClick={() => onCreateInstance(tag)}>
+              {CREATE_INSTANCE_LABEL[mirror.source]}
             </CardButton>
-            <CardButton tone="ghost" onClick={onDetail}>
-              详情
+            <CardButton tone="outline" onClick={() => onDetail(tag)}>
+              详 情
             </CardButton>
           </>
         )}
@@ -386,95 +425,118 @@ function MirrorCard({
   )
 }
 
-/** 详情抽屉 */
-function DetailDrawer({ mirror, onClose }: { mirror: Mirror; onClose: () => void }) {
-  const [copied, setCopied] = useState(false)
-  const rows: { label: string; value: ReactNode }[] = [
-    { label: '镜像名称', value: mirror.name },
-    { label: '镜像版本', value: mirror.version },
-    { label: '镜像大小', value: mirror.size },
-    { label: '镜像类型', value: mirror.arch },
-    { label: '镜像来源', value: TABS.find((tab) => tab.key === mirror.source)?.label },
-    ...(mirror.repoAccount ? [{ label: '镜像仓库账号', value: mirror.repoAccount }] : []),
-    ...(mirror.repoSecret ? [{ label: '镜像仓库密钥', value: mirror.repoSecret }] : []),
-  ]
+/* ------------------------------- 推送命令弹窗 ------------------------------ */
+
+function PushCommandDialog({ onClose, onCopied }: { onClose: () => void; onCopied: () => void }) {
+  const HARBOR_HOST = 'harbor.10.102.78.254.nip.io'
+  const LOGIN_CMD = `docker login ${HARBOR_HOST} -u robot$default+default-robot -p ******`
+  const IMAGES_CMD = 'docker images'
+  const TAG_CONTAINER_CMD = `docker tag <source_image_name>:<label_name> ${HARBOR_HOST}/default/<target_image_name>:<label_name>`
+  const TAG_VM_CMD = `docker tag <source_image_name>:<label_name> ${HARBOR_HOST}/default/<target_image_name>:vm-<label_name>`
+  const PUSH_CONTAINER_CMD = `docker push ${HARBOR_HOST}/default/<target_image_name>:<label_name>`
+  const PUSH_VM_CMD = `docker push ${HARBOR_HOST}/default/<target_image_name>:vm-<label_name>`
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  const stepTitle = 'text-[14px] font-semibold leading-[22px] text-[#303133]'
+  const stepText = 'mt-2 text-[13px] leading-[22px] text-[#606266]'
 
   return (
-    <div className="absolute inset-0 z-30 flex justify-end">
+    <div className="absolute inset-0 z-40 flex items-center justify-center p-6">
       <button
         type="button"
-        aria-label="关闭详情"
+        aria-label="关闭推送命令"
         onClick={onClose}
-        className="absolute inset-0 bg-[rgba(0,0,0,0.28)]"
+        className="absolute inset-0 bg-[rgba(0,0,0,0.45)]"
       />
-      <aside className="relative flex h-full w-[460px] flex-col bg-white shadow-[-4px_0_16px_rgba(0,0,0,0.10)]">
-        <header className="flex h-12 shrink-0 items-center justify-between border-b border-[#e5e6eb] px-4">
-          <h2 className="text-[15px] font-medium text-[#1f2329]">镜像详情</h2>
+      <div className="relative flex max-h-[85vh] w-[878px] max-w-[92vw] flex-col overflow-hidden rounded-[6px] bg-white shadow-[0_8px_32px_rgba(0,0,0,0.18)]">
+        <header className="relative flex shrink-0 items-center justify-center border-b border-[#ebeef5] px-6 py-4">
+          <h2 className="text-[17px] font-semibold leading-6 text-[#1f2329]">
+            推送本地自有镜像到镜像仓库
+          </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="关闭"
-            className="flex h-7 w-7 items-center justify-center rounded-[2px] text-[#8a8f99] transition-colors hover:bg-[#f2f3f5] hover:text-[#1f2329]"
+            className="absolute right-5 top-1/2 -translate-y-1/2 text-[#909399] transition-colors hover:text-[#1f2329]"
           >
-            <X size={15} />
+            <X size={16} />
           </button>
         </header>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4">
-          <div className="flex items-center gap-3">
-            <MirrorGlyph kind={mirror.glyph} />
-            <div className="min-w-0">
-              <p className="truncate text-[14px] font-medium text-[#1f2329]">{mirror.name}</p>
-              <p className="truncate text-[12px] text-[#8a8f99]">{mirror.version}</p>
-            </div>
-          </div>
+        <div className="overflow-y-auto px-11 pb-12 pt-6 text-[13px] leading-[22px] text-[#606266]">
+          <div className="space-y-5">
+            <section>
+              <h3 className={stepTitle}>1. 启动 Docker 环境</h3>
+              <p className={stepText}>确保本地个人电脑已启动 Docker，并已正确配置 Docker 运行环境。</p>
+            </section>
 
-          <dl className="flex flex-col gap-2.5 border-t border-[#f0f1f3] pt-3">
-            {rows.map((row) => (
-              <div key={row.label} className="flex items-start gap-3 text-[12px] leading-5">
-                <dt className="w-[92px] shrink-0 text-[#8a8f99]">{row.label}</dt>
-                <dd className="min-w-0 flex-1 break-all text-[#1f2329]">{row.value}</dd>
+            <section>
+              <h3 className={stepTitle}>2. 登录 Harbor 私有镜像仓库</h3>
+              <p className={stepText}>打开终端，复制以下命令，执行登录操作:</p>
+              <InlineCommand command={LOGIN_CMD} onCopied={onCopied} />
+            </section>
+
+            <section>
+              <h3 className={stepTitle}>3. 查看本地镜像列表</h3>
+              <p className={stepText}>执行以下命令，查看当前本地所有镜像文件:</p>
+              <InlineCommand command={IMAGES_CMD} onCopied={onCopied} />
+            </section>
+
+            <section>
+              <h3 className={stepTitle}>4. 给镜像打上指定标签</h3>
+              <p className={stepText}>
+                <WarningTriangleIcon />
+                注意:命令已添加仓库组地址，请勿修改。如果是 KubeVirt
+                虚拟机镜像，可在标签前加 vm-，普通容器镜像标签保持不变。
+              </p>
+
+              <div className="mt-2 space-y-3 pl-[30px]">
+                <div>
+                  <p className="text-[13px] leading-[22px] text-[#606266]">
+                    – 容器镜像(Container Image):
+                  </p>
+                  <InlineCommand command={TAG_CONTAINER_CMD} onCopied={onCopied} />
+                </div>
+                <div>
+                  <p className="text-[13px] leading-[22px] text-[#606266]">
+                    – KubeVirt 虚拟机镜像(VM Image):
+                  </p>
+                  <InlineCommand command={TAG_VM_CMD} onCopied={onCopied} />
+                </div>
               </div>
-            ))}
-          </dl>
+            </section>
 
-          <div className="mt-1 border-t border-[#f0f1f3] pt-3">
-            <div className="flex items-center justify-between">
-              <span className="text-[12px] text-[#8a8f99]">镜像地址</span>
-              <button
-                type="button"
-                onClick={() => {
-                  void navigator.clipboard?.writeText(mirror.address)
-                  setCopied(true)
-                  window.setTimeout(() => setCopied(false), 1600)
-                }}
-                className="flex items-center gap-1 text-[12px] text-[#1b70f5] hover:underline"
-              >
-                {copied ? <Check size={12} /> : <Copy size={12} />}
-                {copied ? '已复制' : '复制'}
-              </button>
-            </div>
-            <code className="mt-1.5 block break-all rounded-[2px] bg-[#f5f6fa] p-2 font-mono text-[11px] leading-[17px] text-[#4e5969]">
-              docker pull {mirror.address}
-            </code>
+            <section>
+              <h3 className={stepTitle}>5. 推送镜像到算力加速平台 Harbor 仓库</h3>
+              <div className="mt-2">
+                <InlineCommand command={PUSH_CONTAINER_CMD} onCopied={onCopied} />
+                <p className="mt-0.5 text-[13px] leading-[22px] text-[#606266]"># 容器镜像</p>
+              </div>
+              <div className="mt-1">
+                <InlineCommand command={PUSH_VM_CMD} onCopied={onCopied} />
+                <p className="mt-0.5 text-[13px] leading-[22px] text-[#606266]">
+                  # KubeVirt 虚拟机镜像(VM Image)
+                </p>
+              </div>
+            </section>
           </div>
         </div>
-
-        <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-[#e5e6eb] px-4 py-3">
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex h-8 items-center rounded-[2px] border border-[#dcdfe6] bg-white px-4 text-[12px] text-[#4e5969] transition-colors hover:border-[#1b70f5] hover:text-[#1b70f5]"
-          >
-            关闭
-          </button>
-        </footer>
-      </aside>
+      </div>
     </div>
   )
 }
 
-/** 删除确认 */
+/* ---------------------------------- 页面 --------------------------------- */
+
+/* -------------------------------- 删除确认 -------------------------------- */
+
 function DeleteDialog({
   mirror,
   onClose,
@@ -484,6 +546,14 @@ function DeleteDialog({
   onClose: () => void
   onConfirm: () => void
 }) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [onClose])
+
   return (
     <div className="absolute inset-0 z-40 flex items-center justify-center">
       <button
@@ -504,7 +574,7 @@ function DeleteDialog({
             <X size={16} />
           </button>
         </header>
-        <div className="px-5 py-5 text-[13px] leading-6 text-[#4e5969]">
+        <div className="px-5 py-5 text-[13px] leading-6 text-[#606266]">
           确认删除镜像
           <span className="mx-1 font-medium text-[#1f2329]">{mirror.name}</span>
           吗？删除后使用该镜像创建的实例不受影响，但无法再次基于它创建实例。
@@ -513,7 +583,7 @@ function DeleteDialog({
           <button
             type="button"
             onClick={onClose}
-            className="flex h-8 items-center rounded-[2px] border border-[#dcdfe6] bg-white px-4 text-[12px] text-[#4e5969] transition-colors hover:border-[#1b70f5] hover:text-[#1b70f5]"
+            className="flex h-8 items-center rounded-[2px] border border-[#dcdfe6] bg-white px-4 text-[12px] text-[#606266] transition-colors hover:border-[#166eff] hover:text-[#166eff]"
           >
             取消
           </button>
@@ -537,18 +607,32 @@ export default function MirrorPage({
 }: {
   __showFeat?: boolean
 } = {}) {
+  const navigate = useNavigate()
   const [tab, setTab] = useState<MirrorSource>('container')
   const [keyword, setKeyword] = useState('')
   const [applied, setApplied] = useState('')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(PAGE_SIZE_OPTIONS[0])
+  const [jump, setJump] = useState('')
   const [mirrors, setMirrors] = useState<Mirror[]>(MIRRORS)
-  const [detail, setDetail] = useState<Mirror | null>(null)
+  const [detailMirrorId, setDetailMirrorId] = useState<string | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<Mirror | null>(null)
+  const [pushOpen, setPushOpen] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const [docCode, setDocCode] = useState<string | null>(null)
+  const toastTimer = useRef<number | null>(null)
 
-  /** Tab + 关键字过滤 */
+  useEffect(() => () => {
+    if (toastTimer.current) window.clearTimeout(toastTimer.current)
+  }, [])
+
+  const flash = (message: string) => {
+    setToast(message)
+    if (toastTimer.current) window.clearTimeout(toastTimer.current)
+    toastTimer.current = window.setTimeout(() => setToast(null), 2200)
+  }
+
+  /** Tab + 关键字过滤（名称 / 当前 tag 均可匹配） */
   const filtered = useMemo(() => {
     const key = applied.trim().toLowerCase()
     return mirrors.filter((mirror) => {
@@ -556,25 +640,32 @@ export default function MirrorPage({
       if (!key) return true
       return (
         mirror.name.toLowerCase().includes(key) ||
-        mirror.version.toLowerCase().includes(key)
+        mirror.tags.some((item) => item.tag.toLowerCase().includes(key))
       )
     })
   }, [mirrors, tab, applied])
 
+  const detailMirror = useMemo(
+    () => mirrors.find((item) => item.id === detailMirrorId) ?? null,
+    [mirrors, detailMirrorId],
+  )
+
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const current = Math.min(page, totalPages)
   const pageRows = filtered.slice((current - 1) * pageSize, current * pageSize)
-
-  const flash = (message: string) => {
-    setToast(message)
-    window.setTimeout(() => setToast(null), 2200)
-  }
 
   const switchTab = (next: MirrorSource) => {
     setTab(next)
     setPage(1)
     setApplied('')
     setKeyword('')
+    setJump('')
+  }
+
+  const commitJump = () => {
+    const parsed = Number.parseInt(jump, 10)
+    if (Number.isFinite(parsed)) setPage(Math.min(Math.max(parsed, 1), totalPages))
+    setJump('')
   }
 
   return (
@@ -585,128 +676,221 @@ export default function MirrorPage({
           <SideNav activeKey="镜像管理" />
 
           <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-white">
+            {detailMirror ? (
+              <MirrorDetail
+                key={detailMirror.id}
+                mirror={detailMirror}
+                onBack={() => setDetailMirrorId(null)}
+                onSaveDescription={(id, description) => {
+                  setMirrors((prev) =>
+                    prev.map((item) => (item.id === id ? { ...item, description } : item)),
+                  )
+                  flash('描述信息已保存')
+                }}
+                onDeleteTag={(id, tagName) => {
+                  const target = mirrors.find((item) => item.id === id)
+                  if (!target) return
+                  if (target.tags.length <= 1) {
+                    setMirrors((prev) => prev.filter((item) => item.id !== id))
+                    setDetailMirrorId(null)
+                    flash(`已删除镜像 ${target.name}`)
+                    return
+                  }
+                  setMirrors((prev) =>
+                    prev.map((item) =>
+                      item.id === id
+                        ? { ...item, tags: item.tags.filter((t) => t.tag !== tagName) }
+                        : item,
+                    ),
+                  )
+                  flash(`已删除版本 ${tagName}`)
+                }}
+                showFeat={__showFeat}
+              />
+            ) : (
+              <>
             {/* 标题 */}
-            <div className="flex shrink-0 items-center gap-2 px-4 pb-2 pt-3">
-              <h1 className="text-[20px] font-medium leading-7 text-[#1f2329]">镜像管理</h1>
+            <div className="flex shrink-0 items-center gap-2 px-5 pb-2.5 pt-3">
+              <h1 className="text-[16px] font-medium leading-6 text-[#1f2329]">镜像管理</h1>
               {__showFeat && <NewTag code="F-NAV" compact />}
             </div>
 
-            {/* Tab 栏：左右与底部卡片网格对齐，检索控件覆盖在灰底右侧 */}
-            <div className={`flex shrink-0 items-center justify-between ${TABBAR_BG} mx-4 h-9`}>
-              <div className="flex items-center gap-1">
+            {/* 白底面板：Tab 整行 + 工具栏 + 卡片 + 分页 */}
+            <section className="mx-5 mb-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-[2px] border border-[#e5e6eb] bg-white shadow-[0_1px_4px_rgba(0,0,0,0.04)]">
+              {/* Tab 栏（独立整行，浅灰底） */}
+              <div className="flex h-[38px] shrink-0 items-stretch gap-1 border-b border-[#ebeef5] bg-[#f5f6fa] pr-5">
                 {TABS.map((item) => {
-                  const active = item.key === tab
+                  const activeItem = item.key === tab
                   return (
                     <button
                       key={item.key}
                       type="button"
                       onClick={() => switchTab(item.key)}
                       className={
-                        active
-                          ? `flex h-[36px] items-center rounded-[2px] px-3 text-[13px] leading-none text-white bg-[#1b70f5]`
-                          : 'flex h-[36px] items-center rounded-[2px] px-3 text-[13px] leading-none text-[#4e5969] transition-colors hover:text-[#1b70f5]'
+                        activeItem
+                          ? 'flex h-full items-center bg-[#166eff] px-5 text-[13px] leading-none text-white'
+                          : 'flex h-full items-center px-5 text-[13px] leading-none text-[#606266] transition-colors hover:text-[#166eff]'
                       }
                     >
                       {item.label}
                     </button>
                   )
                 })}
-                {__showFeat && <NewTag code="F-TAB" compact className="ml-1" />}
+                {__showFeat && (
+                  <span className="ml-1 flex items-center">
+                    <NewTag code="F-TAB" compact />
+                  </span>
+                )}
               </div>
 
-              {/* 检索控件覆盖在灰色 Tab 背景右侧 */}
-            <div className="ml-auto flex shrink-0 items-center gap-1.5">
-              <div className="flex h-[36px] items-center rounded-[2px] border border-[#dcdfe6] bg-white pl-2 pr-1 transition-colors focus-within:border-[#1b70f5]">
-                <Search size={13} className="shrink-0 text-[#a8adb7]" aria-hidden />
-                <input
-                  type="text"
-                  value={keyword}
-                  onChange={(event) => setKeyword(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') {
-                      setApplied(keyword)
-                      setPage(1)
-                    }
-                  }}
-                  placeholder="请输入镜像名称"
-                  aria-label="搜索镜像名称"
-                  className="h-full w-[180px] bg-transparent px-1.5 text-[13px] leading-none text-[#1f2329] outline-none placeholder:text-[#a8adb7]"
-                />
-                <button
-                  type="button"
-                  aria-label="搜索"
-                  onClick={() => {
-                    setApplied(keyword)
-                    setPage(1)
-                  }}
-                  className="flex h-[21px] w-[21px] items-center justify-center rounded-[2px] text-[#8a8f99] transition-colors hover:bg-[#f2f3f5] hover:text-[#1b70f5]"
-                >
-                  <Search size={12} aria-hidden />
-                </button>
-              </div>
-              <button
-                type="button"
-                aria-label="刷新"
-                title="刷新"
-                onClick={() => flash('已刷新镜像列表')}
-                className="flex h-[36px] w-[36px] items-center justify-center rounded-[2px] border border-[#dcdfe6] bg-white text-[#4e5969] transition-colors hover:border-[#1b70f5] hover:text-[#1b70f5]"
-              >
-                <RefreshCw size={13} aria-hidden />
-              </button>
-            </div>
-          </div>
-            {/* 卡片网格 */}
-            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-3 pt-3">
-              {pageRows.length > 0 ? (
-                <div className="grid grid-cols-1 gap-[6px] md:grid-cols-2 xl:grid-cols-4">
-                  {pageRows.map((mirror) => (
-                    <MirrorCard
-                      key={mirror.id}
-                      mirror={mirror}
-                      onDetail={() => setDetail(mirror)}
-                      onCreateInstance={() => flash(`正在基于 ${mirror.name} 创建主机实例`)}
-                      onDelete={() => setDeleteTarget(mirror)}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <div className="flex flex-col items-center justify-center py-20 text-[12px] text-[#8a8f99]">
-                  <p>{applied ? `没有匹配「${applied}」的镜像` : '该分类下暂无镜像'}</p>
-                  {applied && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setApplied('')
-                        setKeyword('')
-                      }}
-                      className="mt-2 text-[12px] text-[#1b70f5] hover:underline"
-                    >
-                      清空搜索条件
-                    </button>
+              {/* 工具栏 */}
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-5 pb-2 pt-4">
+                {/* 左：私有镜像才展示仓库凭证 */}
+                <div className="flex min-w-0 flex-wrap items-center gap-4 text-[12px] leading-5 text-[#606266]">
+                  {tab === 'private' && (
+                    <>
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span className="shrink-0 text-[#909399]">镜像仓库账号：</span>
+                        <span className="truncate text-[#303133]" title={PRIVATE_REPO_ACCOUNT}>
+                          {PRIVATE_REPO_ACCOUNT}
+                        </span>
+                        <CopyButton
+                          text={PRIVATE_REPO_ACCOUNT}
+                          onCopied={() => flash('镜像仓库账号已复制')}
+                        />
+                      </span>
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span className="shrink-0 text-[#909399]">镜像仓库密钥：</span>
+                        <span className="text-[#303133]">{PRIVATE_REPO_SECRET}</span>
+                        <CopyButton
+                          text={PRIVATE_REPO_SECRET}
+                          onCopied={() => flash('镜像仓库密钥已复制')}
+                        />
+                      </span>
+                    </>
                   )}
                 </div>
-              )}
-            </div>
 
-            {/* 分页 */}
-            <div className="flex h-12 shrink-0 items-center justify-end px-4">
-              {__showFeat && <NewTag code="F-PAGINATION" compact className="mr-3" />}
-              <TablePagination
-                total={filtered.length}
-                page={current}
-                pageSize={pageSize}
-                pageSizeOptions={PAGE_SIZE_OPTIONS}
-                pageSizeWidth={112}
-                onChange={({ page: nextPage, pageSize: nextSize }) => {
-                  setPageSize(nextSize)
-                  setPage(nextPage)
-                }}
-              />
-            </div>
+                {/* 右：推送命令 + 检索 + 刷新 */}
+                <div className="ml-auto flex shrink-0 items-center gap-3">
+                  {tab === 'private' && (
+                    <button
+                      type="button"
+                      onClick={() => setPushOpen(true)}
+                      className="text-[13px] leading-none text-[#166eff] transition-colors hover:text-[#0d5ce0] hover:underline"
+                    >
+                      推送命令
+                    </button>
+                  )}
+                  <SearchBar
+                    value={keyword}
+                    onChange={setKeyword}
+                    onSearch={() => {
+                      setApplied(keyword)
+                      setPage(1)
+                    }}
+                    placeholder="请输入镜像名称"
+                    inputWidth={200}
+                    showClear
+                    onClear={() => {
+                      setKeyword('')
+                      setApplied('')
+                      setPage(1)
+                    }}
+                    onRefresh={() => flash('已刷新镜像列表')}
+                  />
+                </div>
+              </div>
+
+              {/* 卡片网格 */}
+              <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
+                {pageRows.length > 0 ? (
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+                    {pageRows.map((mirror) => (
+                      <MirrorCard
+                        key={mirror.id}
+                        mirror={mirror}
+                        showFeat={__showFeat}
+                        onDetail={() => setDetailMirrorId(mirror.id)}
+                        onCreateInstance={(tag) => {
+                          // 推理镜像：直接跳转到「创建推理实例」并带上镜像预填参数
+                          if (mirror.source === 'inference') {
+                            const params = new URLSearchParams({
+                              view: 'create',
+                              mirrorId: mirror.id,
+                              tag: tag.tag,
+                            })
+                            navigate(`/算力加速平台/推理实例/推理实例?${params.toString()}`)
+                            return
+                          }
+                          const label = INSTANCE_NOUN[mirror.source]
+                          flash(`正在基于 ${tag.tag} 创建${label}`)
+                        }}
+                        onDelete={() => setDeleteTarget(mirror)}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center justify-center py-20 text-[12px] text-[#909399]">
+                    <p>{applied ? `没有匹配「${applied}」的镜像` : '该分类下暂无镜像'}</p>
+                    {applied && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setApplied('')
+                          setKeyword('')
+                        }}
+                        className="mt-2 text-[12px] text-[#166eff] hover:underline"
+                      >
+                        清空搜索条件
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* 分页 */}
+              <div className="flex h-12 shrink-0 items-center justify-end gap-4 border-t border-[#f0f1f3] px-5">
+                {__showFeat && <NewTag code="F-PAGINATION" compact />}
+                <TablePagination
+                  total={filtered.length}
+                  page={current}
+                  pageSize={pageSize}
+                  pageSizeOptions={PAGE_SIZE_OPTIONS}
+                  pageSizeWidth={96}
+                  renderPageSize={(size) => `${size}条/页`}
+                  onChange={({ page: nextPage, pageSize: nextSize }) => {
+                    setPageSize(nextSize)
+                    setPage(nextPage)
+                  }}
+                />
+                <div className="flex shrink-0 items-center gap-1.5 text-[13px] leading-none text-[#656565]">
+                  <span>前往</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={jump}
+                    onChange={(event) => setJump(event.target.value.replace(/[^\d]/g, ''))}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') commitJump()
+                    }}
+                    onBlur={commitJump}
+                    aria-label="跳转到指定页码"
+                    placeholder={String(current)}
+                    className="h-[35px] w-12 rounded-[2px] border border-[#dcdfe6] bg-white text-center text-[13px] leading-none text-[#606266] outline-none transition-colors placeholder:text-[#606266] focus:border-[#166eff]"
+                  />
+                  <span>页</span>
+                </div>
+              </div>
+            </section>
+              </>
+            )}
           </main>
         </div>
 
-        {detail && <DetailDrawer mirror={detail} onClose={() => setDetail(null)} />}
+        {pushOpen && (
+          <PushCommandDialog onClose={() => setPushOpen(false)} onCopied={() => flash('已复制到剪贴板')} />
+        )}
 
         {deleteTarget && (
           <DeleteDialog
@@ -714,9 +898,11 @@ export default function MirrorPage({
             onClose={() => setDeleteTarget(null)}
             onConfirm={() => {
               const name = deleteTarget.name
+              const remain = filtered.length - 1
+              const nextTotalPages = Math.max(1, Math.ceil(remain / pageSize))
               setMirrors((prev) => prev.filter((item) => item.id !== deleteTarget.id))
               setDeleteTarget(null)
-              setPage(1)
+              setPage(Math.min(current, nextTotalPages))
               flash(`已删除镜像 ${name}`)
             }}
           />
