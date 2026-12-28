@@ -92,6 +92,7 @@ export const FEATURES: Record<string, FeatureDoc> = {
       '移除冗余的 Linux/MacOS、CMD、PowerShell 环境切换；每种示例添加后自动预填 curl 与 python 两套代码（无需手写两份），支持在带行号的代码框中按需微调、「恢复默认」与一键复制',
       '新增向量与重排示例：Embeddings（/v1/embeddings，OpenAI SDK）、Rerank（/v1/rerank，Python requests）；对话类路径为 {{.AccessURL}}/v1（OpenAI）与 {{.AccessURL}}（Anthropic）',
       '鉴权统一 Authorization: Bearer（Anthropic Python SDK 采用 auth_token），model 字段联动「调用模型名」',
+      '代码框底部提示随「后端推理类型」联动：明确说明 {{.AccessURL}} 为平台 Base URL（不含接口路径）、{{.ModelName}} 将在详情页自动替换；选择「外部推理实例」时提示保留 {{.AccessURL}}、仅按外部推理服务实际路径按需调整其后的接口后缀',
     ],
     prdRef: 'FR-7',
     doc: pick(prdRaw, '**FR-7 模型调用示例代码按需添加与可编辑设计**'),

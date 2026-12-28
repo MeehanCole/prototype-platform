@@ -1791,7 +1791,17 @@ export default function Page({ __showFeat = true }: { __showFeat?: boolean }) {
                             <path d="M8 7.3v3.9" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
                             <circle cx="8" cy="5" r="0.85" fill="currentColor" />
                           </svg>
-                          <span>添加示例后自动预填 curl / python 代码，可按需微调；{'{{.AccessURL}}'} 与 {'{{.ModelName}}'} 等内置变量将在详情页自动替换。</span>
+                          <span>
+                            {backend === 'external' ? (
+                              <>
+                                {'{{.AccessURL}}'}（平台 Base URL，不含接口路径）与 {'{{.ModelName}}'} 将在详情页自动替换；请保留 {'{{.AccessURL}}'}，仅按外部推理服务实际路径按需调整其后的接口后缀。
+                              </>
+                            ) : (
+                              <>
+                                添加示例后自动预填 curl / python 代码，可按需微调；{'{{.AccessURL}}'}（平台 Base URL，不含接口路径）与 {'{{.ModelName}}'} 将在详情页自动替换。
+                              </>
+                            )}
+                          </span>
                         </p>
                       </>
                     )
