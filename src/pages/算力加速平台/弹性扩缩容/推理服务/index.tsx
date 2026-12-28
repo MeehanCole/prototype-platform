@@ -279,8 +279,8 @@ function toDetail(svc: InferenceService, elasticOverride?: ElasticDetail): Detai
     status: svc.status,
     servingId: svc.servingId,
     framework: svc.framework,
-    scene: svc.id === 'svc-5' ? '边缘部署' : '中心部署',
-    runtimeMode: '平台托管',
+    scene: svc.id === 'svc-5' ? '边缘场景' : '中心场景',
+    runtimeMode: '分布式部署',
     deployMode: svc.deployMode,
     tensorParallel: svc.deployMode === '分布式并行' ? '2' : '1',
     parallel: {

@@ -2,32 +2,23 @@
  * 创建内部推理实例 (按图 1:1 还原)
  * 子视图: 由推理实例列表页的「创建」按钮进入，返回箭头/取消回到列表
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import type { ReactNode } from 'react'
-import { ArrowLeft, ArrowUp, Check, ChevronDown, ChevronUp, CircleX, Info, Maximize2, Minimize2, Minus, Plus, Trash2, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, ArrowUp, Check, ChevronDown, ChevronUp, CircleX, Copy, Info, Maximize2, Minimize2, Minus, Plus, Trash2, TriangleAlert, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { InfoDot } from './_shared'
+import { DeferredLabel, InfoDot, MetricModeLabel } from './_shared'
 import { NewTag } from './feature-tags'
 import {
-  ConfigParamTable,
   EnvEditor,
-  ImportScriptModal,
-  KtOptionsForm,
   SaveTemplateModal,
 } from './ConfigImportModal'
 import {
-  DEFAULT_KT_OPTIONS,
   blockedEnvKeys,
-  blockedParamKeys,
-  paramRowsToYaml,
   toEnvItems,
   toEnvRows,
-  yamlToParamRows,
-  type ConfigParamRow,
   type DeployTemplate,
   type EnvRow as CfgEnvRow,
-  type KtOptionsConfig,
 } from './config-import'
 import {
   getTagArch,
@@ -46,37 +37,139 @@ const FIELD_W = 'w-[440px]'
 const INPUT =
   'h-9 rounded-[4px] border border-[#e2e5ec] bg-white px-3 text-[13px] text-[#1f2329] outline-none placeholder:text-[#b5bcc7] transition-colors hover:border-[#c2c8d5] focus:border-[#1668ff] focus:shadow-[0_0_0_2px_rgba(22,104,255,0.08)]'
 
-/** 部署场景：指算力位置（中心部署 / 边缘部署），与「运行模式」正交 */
+/** 部署场景：指算力位置（中心场景 / 边缘场景），与「部署模式」正交 */
 export type DeployScene = 'center' | 'edge'
 
-const SCENE_LABEL: Record<DeployScene, '中心部署' | '边缘部署'> = {
-  center: '中心部署',
-  edge: '边缘部署',
+const SCENE_LABEL: Record<DeployScene, '中心场景' | '边缘场景'> = {
+  center: '中心场景',
+  edge: '边缘场景',
 }
 
 /** 把详情/编辑回显的场景文案转回内部枚举 */
 function parseDeployScene(label?: string): DeployScene {
-  return label === '边缘部署' ? 'edge' : 'center'
+  return label === '边缘场景' ? 'edge' : 'center'
 }
 
-/** 运行模式：平台托管（Ray 封装的企业级部署）/ 原生部署（K8s Deployment 直跑原生命令） */
+/** 部署模式：分布式部署（Ray 托管）/ 简易部署（K8s Deployment 直跑启动脚本） */
 export type RuntimeMode = 'managed' | 'native'
 
-const RUNTIME_LABEL: Record<RuntimeMode, '平台托管' | '原生部署'> = {
-  managed: '平台托管',
-  native: '原生部署',
+const RUNTIME_LABEL: Record<RuntimeMode, '分布式部署' | '简易部署'> = {
+  managed: '分布式部署',
+  native: '简易部署',
 }
 
 function parseRuntimeMode(label?: string): RuntimeMode {
-  return label === '原生部署' ? 'native' : 'managed'
+  return label === '简易部署' || label === '原生部署' ? 'native' : 'managed'
 }
 
-/** 原生部署按框架预填的启动命令模板（$MODEL_PATH / $SERVED_MODEL_NAME 由平台注入） */
+/**
+ * 简易部署按框架预填的启动脚本模板。
+ * 脚本会以 ConfigMap 文件挂载进容器并用 bash 直接执行，所以按标准 .sh 写：
+ * shebang + 严格模式 + export 环境变量 + 前台启动命令。
+ */
 export const NATIVE_CMD_TEMPLATES: Record<string, string> = {
-  vLLM: 'vllm serve $MODEL_PATH \\\n  --served-model-name $SERVED_MODEL_NAME \\\n  --max-model-len 16384 \\\n  --trust-remote-code',
-  SGLang:
-    'python3 -m sglang.launch_server \\\n  --model-path $MODEL_PATH \\\n  --served-model-name $SERVED_MODEL_NAME \\\n  --context-length 16384 \\\n  --trust-remote-code',
-  KTransformer: 'ktransformers \\\n  --model_path $MODEL_PATH \\\n  --model_name $SERVED_MODEL_NAME \\\n  --max_new_tokens 4096',
+  vLLM: [
+    '#!/usr/bin/env bash',
+    'set -Eeuo pipefail',
+    '',
+    '# 环境变量直接写在脚本里（等同 docker run -e）',
+    '# export VLLM_ATTENTION_BACKEND=FLASHINFER',
+    '',
+    '# $MODEL_PATH / $SERVED_MODEL_NAME 由平台注入',
+    'vllm serve $MODEL_PATH \\',
+    '  --served-model-name $SERVED_MODEL_NAME \\',
+    '  --host 0.0.0.0 \\',
+    '  --port 8000 \\',
+    '  --tensor-parallel-size 1 \\',
+    '  --dtype auto \\',
+    '  --max-model-len 16384 \\',
+    '  --gpu-memory-utilization 0.9 \\',
+    '  --max-num-seqs 256 \\',
+    '  --enable-chunked-prefill \\',
+    '  --enable-prefix-caching \\',
+    '  --trust-remote-code',
+  ].join('\n'),
+  SGLang: [
+    '#!/usr/bin/env bash',
+    'set -Eeuo pipefail',
+    '',
+    '# 环境变量直接写在脚本里（等同 docker run -e）',
+    '# export SGLANG_SET_CPU_AFFINITY=1',
+    '',
+    '# $MODEL_PATH / $SERVED_MODEL_NAME 由平台注入',
+    'python3 -u -m sglang.launch_server \\',
+    '  --model-path $MODEL_PATH \\',
+    '  --served-model-name $SERVED_MODEL_NAME \\',
+    '  --host 0.0.0.0 \\',
+    '  --port 8000 \\',
+    '  --tp-size 1 \\',
+    '  --dtype auto \\',
+    '  --context-length 16384 \\',
+    '  --mem-fraction-static 0.88 \\',
+    '  --chunked-prefill-size 8192 \\',
+    '  --schedule-conservativeness 1.0 \\',
+    '  --trust-remote-code',
+  ].join('\n'),
+  KTransformer: [
+    '#!/usr/bin/env bash',
+    'set -Eeuo pipefail',
+    '',
+    '# 环境变量直接写在脚本里（等同 docker run -e）',
+    '# export OMP_NUM_THREADS=32',
+    '',
+    '# $MODEL_PATH / $SERVED_MODEL_NAME 由平台注入',
+    'ktransformers \\',
+    '  --model_path $MODEL_PATH \\',
+    '  --model_name $SERVED_MODEL_NAME \\',
+    '  --host 0.0.0.0 \\',
+    '  --port 8000 \\',
+    '  --cpu_infer 32 \\',
+    '  --max_new_tokens 4096 \\',
+    '  --cache_lens 32768 \\',
+    '  --chunk_size 8192 \\',
+    '  --temperature 0.6 \\',
+    '  --top_p 0.95',
+  ].join('\n'),
+}
+
+/** 从「算力数量」文案（如 `2卡`）取卡数，解析不到时按 1 卡处理 */
+function cardsOfCount(count?: string): number {
+  const m = (count ?? '').match(/(\d+)/)
+  return m ? Math.max(1, Number(m[1])) : 1
+}
+
+/**
+ * 简易部署的启动脚本模板：多卡规格自动带上并行数。
+ * 单机多卡时 TP / PP / EP 都由脚本自己传，平台只负责提示卡数上限。
+ */
+function buildNativeCmdTemplate(framework: string, cards: number): string {
+  const base = NATIVE_CMD_TEMPLATES[framework] ?? NATIVE_CMD_TEMPLATES.vLLM
+  if (framework === 'KTransformer') return base
+  if (framework === 'SGLang') return base.replace(/--tp-size \d+/, `--tp-size ${cards}`)
+  return base.replace(/--tensor-parallel-size \d+/, `--tensor-parallel-size ${cards}`)
+}
+
+/** 从启动脚本里读显式写的并行数（vLLM `--tensor-parallel-size` / SGLang `--tp-size`） */
+function extractCommandTp(cmd: string): number | null {
+  const m = cmd.match(/(?:^|\s)(?:--tensor-parallel-size|--tp-size|--tp)(?:=|\s+)(\d+)(?=\s|$|\\)/m)
+  return m ? Number(m[1]) : null
+}
+
+/**
+ * 脚本体检：只做橙色提醒，不拦截提交。
+ * - hasBackground：放到后台跑（`&` / `nohup`），容器主进程立刻退出会被反复重启
+ * - overridesModelPath：脚本自己改写 MODEL_PATH，会覆盖平台挂载的模型目录
+ */
+function inspectNativeScript(cmd: string): { hasBackground: boolean; overridesModelPath: boolean } {
+  let hasBackground = false
+  let overridesModelPath = false
+  for (const line of cmd.split('\n')) {
+    const text = line.trim()
+    if (!text || text.startsWith('#')) continue
+    if (/^nohup\s/.test(text) || /(?:^|[^&])&\s*$/.test(text)) hasBackground = true
+    if (/^(?:export\s+)?MODEL_PATH\s*=/.test(text)) overridesModelPath = true
+  }
+  return { hasBackground, overridesModelPath }
 }
 
 /** 分区标题: 蓝色竖条 + 标题 */
@@ -528,23 +621,20 @@ export interface EditSeed {
     /** 系统架构（amd64 / arm64） */
     specArch?: CpuArch
     /** 部署场景 */
-    scene?: '中心部署' | '边缘部署'
-    /** 运行模式：平台托管 / 原生部署 */
-    runtimeMode?: '平台托管' | '原生部署'
-    /** 原生部署启动命令 */
+    scene?: '中心场景' | '边缘场景'
+    /** 部署模式：分布式部署 / 简易部署 */
+    runtimeMode?: '分布式部署' | '简易部署'
+    /** 简易部署启动脚本 */
     startupCommand?: string
-    /** 原生部署环境变量 */
-    nativeEnvs?: { key: string; value: string }[]
-    /** 平台托管：配置文件（YAML） */
+    /** 分布式部署：配置文件（YAML） */
     configYaml?: string
-    /** 平台托管 + KTransformer：结构化参数 */
-    ktOptions?: KtOptionsConfig
-    /** 平台托管：Worker / Head 环境变量 */
+    /** 分布式部署：Worker / Head 环境变量 */
     workerEnvs?: { key: string; value: string }[]
     headEnvs?: { key: string; value: string }[]
   }
   elastic?: {
     mode: '常规模式' | 'Serverless 模式' | '指标模式'
+    replicas?: string
     minReplicas?: string
     maxReplicas?: string
     shrinkWindow?: string
@@ -570,18 +660,14 @@ export interface ServicePayload {
   /** 所选规格的系统架构 */
   specArch?: CpuArch
   /** 部署场景 */
-  scene: '中心部署' | '边缘部署'
-  /** 运行模式：平台托管 / 原生部署 */
-  runtimeMode: '平台托管' | '原生部署'
-  /** 原生部署：启动命令（写入 Deployment 容器启动参数） */
+  scene: '中心场景' | '边缘场景'
+  /** 部署模式：分布式部署 / 简易部署 */
+  runtimeMode: '分布式部署' | '简易部署'
+  /** 简易部署：启动脚本（通过 ConfigMap 挂载进容器并由 bash 执行） */
   startupCommand?: string
-  /** 原生部署：环境变量 */
-  nativeEnvs?: { key: string; value: string }[]
-  /** 平台托管：配置文件（YAML） */
+  /** 分布式部署：配置文件（YAML） */
   configYaml?: string
-  /** 平台托管 + KTransformer：结构化参数 */
-  ktOptions?: KtOptionsConfig
-  /** 平台托管：Worker / Head 环境变量 */
+  /** 分布式部署：Worker / Head 环境变量 */
   workerEnvs?: { key: string; value: string }[]
   headEnvs?: { key: string; value: string }[]
   /** 本次创建使用的部署模板 */
@@ -640,7 +726,7 @@ export function CreateInferenceService({
     prefillMirrorId !== null
       ? MIRRORS.find((m) => m.id === prefillMirrorId && m.source === 'inference')
       : undefined
-  // ?runtime=native 直接预览原生部署运行模式（仅创建态生效）
+  // ?runtime=native 直接预览简易部署部署模式（仅创建态生效）
   const previewRuntime = mode === 'create' ? searchParams.get('runtime') : null
   // ?template=<id> 从部署模板 Tab「以此创建」带入
   const prefillTemplateId = mode === 'create' ? searchParams.get('template') : null
@@ -681,35 +767,44 @@ export function CreateInferenceService({
         ? 'edge'
         : 'center',
   )
-  // 运行模式：与部署场景正交，中心 / 边缘均可选平台托管或原生部署
+  // 部署模式：与部署场景正交，中心 / 边缘均可选分布式部署或简易部署；默认简易部署
   const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>(
     seed?.runtimeMode
       ? parseRuntimeMode(seed.runtimeMode)
-      : previewRuntime === 'native' || previewScene === 'native'
-        ? 'native'
-        : tpl?.runtimeMode === '原生部署'
+      : previewRuntime === 'managed' || previewRuntime === 'distributed'
+        ? 'managed'
+        : previewRuntime === 'native' || previewRuntime === 'simple'
           ? 'native'
-          : 'managed',
+          : previewElastic
+            ? 'managed'
+            : tpl
+              ? parseRuntimeMode(tpl.runtimeMode)
+              : 'native',
   )
   const isNative = runtimeMode === 'native'
   const [name, setName] = useState(seed?.name ?? '')
-  // 框架初始值：编辑回显 > 镜像预填 > vLLM。启动命令模板需与之保持一致
+  // 框架初始值：编辑回显 > 模板 > 镜像预填 > vLLM。右上角脚本示例按它生成
   const initialFramework = seed?.framework ?? tpl?.framework ?? prefillMirror?.framework ?? 'vLLM'
   const [framework, setFramework] = useState(initialFramework)
-  // 原生部署：启动命令（用户未手动改过时随框架自动切换模板）
-  const [startupCommand, setStartupCommand] = useState(
-    seed?.startupCommand ??
-      tpl?.startupCommand ??
-      NATIVE_CMD_TEMPLATES[initialFramework] ??
-      NATIVE_CMD_TEMPLATES.vLLM,
-  )
-  const [cmdTouched, setCmdTouched] = useState(Boolean(seed?.startupCommand ?? tpl?.startupCommand))
+  // 规格行的初始选中值
+  const initialSpecIdx: number | null =
+    previewSpec !== null
+      ? Number(previewSpec)
+      : seed
+        ? 0
+        : prefillSpecIdx >= 0
+          ? prefillSpecIdx
+          : null
+  // 简易部署：启动脚本默认留空，由用户直接把现成命令粘贴进来；示例放右上角按需查看
+  const [startupCommand, setStartupCommand] = useState(seed?.startupCommand ?? tpl?.startupCommand ?? '')
   const [cmdExpanded, setCmdExpanded] = useState(false)
   const [cmdError, setCmdError] = useState(false)
-  // 原生部署：环境变量（Deployment 无 Head / Worker 角色，合并为单表）
-  const [nativeEnvs, setNativeEnvs] = useState<CfgEnvRow[]>(() =>
-    toEnvRows(seed?.nativeEnvs ?? tpl?.nativeEnvs),
-  )
+  // 启动脚本示例气泡：点击右上角查看，可复制或一键填入编辑区
+  const [cmdExampleOpen, setCmdExampleOpen] = useState(false)
+  const [cmdCopied, setCmdCopied] = useState(false)
+  const cmdExampleRef = useRef<HTMLDivElement>(null)
+  // 启动脚本编辑区：行号槽跟随内容同步滚动
+  const cmdGutterRef = useRef<HTMLDivElement>(null)
   const [modelSource, setModelSource] = useState<'official' | 'private'>('official')
   const [model, setModel] = useState(
     seed?.model.includes('Qwen2.5') ? 'qwen2.5-0.5b' : seed?.model.includes('Qwen3.5') ? 'qwen3.5-35b-a3b' : '',
@@ -726,15 +821,7 @@ export function CreateInferenceService({
   // 算力型号多选：空数组表示不限型号
   const [selectedModels, setSelectedModels] = useState<string[]>([])
   const [count, setCount] = useState('全部')
-  const [specIdx, setSpecIdx] = useState<number | null>(
-    previewSpec !== null
-      ? Number(previewSpec)
-      : seed
-        ? 0
-        : prefillSpecIdx >= 0
-          ? prefillSpecIdx
-          : null,
-  )
+  const [specIdx, setSpecIdx] = useState<number | null>(initialSpecIdx)
   // 行级系统架构覆盖：同一算力型号可能同时提供 amd64 / arm64 节点
   const [rowArch, setRowArch] = useState<Record<number, CpuArch>>(() => {
     if (seed?.specArch) return { 0: seed.specArch }
@@ -758,22 +845,17 @@ export function CreateInferenceService({
   const [svcName, setSvcName] = useState(seed ? seed.model.replace(/^官方\s*/, '') : '')
   const [svcVer, setSvcVer] = useState(seed ? 'v2' : '')
   const [deployMode, setDeployMode] = useState<'simple' | 'dist'>(
-    seed?.deployMode === '分布式并行' || tpl?.deployMode === '分布式并行' ? 'dist' : 'simple',
+    seed?.deployMode === '自定义并行' || seed?.deployMode === '分布式并行' || tpl?.deployMode === '自定义并行' ? 'dist' : 'simple',
   )
   const [tp, setTp] = useState(tpl?.parallel?.tp ?? '')
   const [pp, setPp] = useState(tpl?.parallel?.pp ?? '')
   const [dp, setDp] = useState(tpl?.parallel?.dp ?? '')
   const [ep, setEp] = useState(tpl?.parallel?.ep ?? false)
   const [advanced, setAdvanced] = useState(true)
-  // 平台托管 · vLLM / SGLang 的推理参数：表格编辑，提交时序列化成 config YAML
-  const [configRows, setConfigRows] = useState<ConfigParamRow[]>(() =>
-    yamlToParamRows(seed?.configYaml ?? tpl?.configYaml ?? 'max-model-len: 16384'),
-  )
-  const [configBlocked, setConfigBlocked] = useState<string | null>(null)
-  // KTransformer 结构化参数（不走 config YAML）
-  const [ktOptions, setKtOptions] = useState<KtOptionsConfig>(
-    seed?.ktOptions ?? tpl?.ktOptions ?? DEFAULT_KT_OPTIONS,
-  )
+  // 分布式部署 · 配置文件（YAML）：所有框架统一走文本编辑器
+  const [configYaml, setConfigYaml] = useState(seed?.configYaml ?? tpl?.configYaml ?? '')
+  const [configHelpOpen, setConfigHelpOpen] = useState(false)
+  const configLines = Math.max(1, configYaml.split('\n').length)
   const [headEnvs, setHeadEnvs] = useState<CfgEnvRow[]>(() => toEnvRows(seed?.headEnvs ?? tpl?.headEnvs))
   const [workerEnvs, setWorkerEnvs] = useState<CfgEnvRow[]>(() =>
     toEnvRows(seed?.workerEnvs ?? tpl?.workerEnvs),
@@ -782,9 +864,6 @@ export function CreateInferenceService({
   // 已套用的部署模板（顶部蓝色提示条）
   const [appliedTpl, setAppliedTpl] = useState<DeployTemplate | null>(tpl ?? null)
   const [tplPickerOpen, setTplPickerOpen] = useState(false)
-  // 导入弹窗的作用域：只有原生部署需要批量粘贴（启动命令 / 环境变量），托管模式走标准表单
-  type ImportScope = 'nativeCommand' | 'envNative'
-  const [importScope, setImportScope] = useState<ImportScope | null>(null)
   // 「存为模板」弹窗
   const [saveTplOpen, setSaveTplOpen] = useState(false)
   const [saveTplDone, setSaveTplDone] = useState(false)
@@ -805,7 +884,15 @@ export function CreateInferenceService({
   const [scaleDownHold, setScaleDownHold] = useState('600')
   const [metricMinReplicas, setMetricMinReplicas] = useState('1')
   const [metricMaxReplicas, setMetricMaxReplicas] = useState('4')
-  const [replicas, setReplicas] = useState('1')
+  const [replicas, setReplicas] = useState(seedElastic?.replicas ?? '1')
+  // 简易部署：固定 Pod 副本数（放在「资源规格 → 共享内存」之后），编辑态可原地扩缩容
+  const initialNativeReplicas =
+    seed?.runtimeMode === '简易部署'
+      ? (seedElastic?.replicas ??
+          (seed.modelReplicas && /^\d+$/.test(seed.modelReplicas) ? seed.modelReplicas : '1'))
+      : '1'
+  const [nativeReplicas, setNativeReplicas] = useState(initialNativeReplicas)
+  const [nativeReplicasError, setNativeReplicasError] = useState(false)
   const [minReplicas, setMinReplicas] = useState(seedElastic?.minReplicas ?? '1')
   const [maxReplicas, setMaxReplicas] = useState(seedElastic?.maxReplicas ?? '1')
   const [shrinkWindow, setShrinkWindow] = useState(onlyNumber(seedElastic?.shrinkWindow) || '600')
@@ -815,6 +902,37 @@ export function CreateInferenceService({
   // 算力型号来自「资源规格 → 算力规格」的选中行（不是独立选择）
   const selectedSpec = specIdx !== null ? SPECS[specIdx] : null
   const selectedModel = selectedSpec?.model ?? null
+  // 简易部署的卡数提示：脚本里显式写的并行数超过所选规格卡数时只提醒、不拦提交
+  const specCards = cardsOfCount(selectedSpec?.count)
+  const cmdTp = isNative ? extractCommandTp(startupCommand) : null
+  const tpExceedsSpec = Boolean(isNative && cmdTp !== null && cmdTp > specCards)
+  const cmdLineCount = Math.max(1, startupCommand.split('\n').length)
+  const scriptCheck = useMemo(() => inspectNativeScript(startupCommand), [startupCommand])
+  // 右上角「脚本示例」：按当前框架与规格卡数实时生成，不写入编辑区
+  const cmdExample = useMemo(() => buildNativeCmdTemplate(framework, specCards), [framework, specCards])
+
+  // 示例气泡：点击外部或按 Esc 关闭
+  useEffect(() => {
+    if (!cmdExampleOpen) return
+    const onDown = (e: MouseEvent) => {
+      if (cmdExampleRef.current && !cmdExampleRef.current.contains(e.target as Node)) {
+        setCmdExampleOpen(false)
+        setCmdCopied(false)
+      }
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setCmdExampleOpen(false)
+        setCmdCopied(false)
+      }
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [cmdExampleOpen])
   const metricList = selectedModel ? GPU_METRICS[selectedModel] ?? [] : []
 
   // 行级架构：未手动切换时取规格自带架构
@@ -885,7 +1003,7 @@ export function CreateInferenceService({
 
   // 费用预估：选中规格单价 × 副本数（包年包月按 720h × 0.85 折算月价）
   const activeReplicaCount = isNative
-    ? 1
+    ? Math.max(1, Number(nativeReplicas) || 1)
     : Math.max(
         1,
         Number(
@@ -908,65 +1026,22 @@ export function CreateInferenceService({
   const applyTemplate = (t: DeployTemplate) => {
     setAppliedTpl(t)
     setTplPickerOpen(false)
-    setRuntimeMode(t.runtimeMode === '原生部署' ? 'native' : 'managed')
+    setRuntimeMode(parseRuntimeMode(t.runtimeMode))
     setFramework(t.framework)
     setShm(t.shmPercent)
-    if (t.runtimeMode === '原生部署') {
-      setStartupCommand(t.startupCommand ?? NATIVE_CMD_TEMPLATES[t.framework] ?? NATIVE_CMD_TEMPLATES.vLLM)
-      setCmdTouched(Boolean(t.startupCommand))
-      setNativeEnvs(toEnvRows(t.nativeEnvs))
+    if (parseRuntimeMode(t.runtimeMode) === 'native') {
+      setStartupCommand(t.startupCommand ?? '')
       return
     }
-    setDeployMode(t.deployMode === '分布式并行' ? 'dist' : 'simple')
+    setDeployMode(t.deployMode === '自定义并行' ? 'dist' : 'simple')
     setTp(t.parallel?.tp ?? '')
     setPp(t.parallel?.pp ?? '')
     setDp(t.parallel?.dp ?? '')
     setEp(t.parallel?.ep ?? false)
-    setConfigRows(yamlToParamRows(t.configYaml ?? 'max-model-len: 16384'))
-    setConfigBlocked(null)
-    setKtOptions(t.ktOptions ?? DEFAULT_KT_OPTIONS)
+    setConfigYaml(t.configYaml ?? '')
     setWorkerEnvs(toEnvRows(t.workerEnvs))
     setHeadEnvs(toEnvRows(t.headEnvs))
     setElastic(t.elasticMode === 'Serverless 模式' ? 'serverless' : t.elasticMode === '指标模式' ? 'metric' : 'resident')
-  }
-
-  // 环境变量合并：merge 按 key 覆盖同名列再追加新列，replace 直接整体替换
-  const mergeEnvRows = (
-    prev: CfgEnvRow[],
-    incoming: CfgEnvRow[],
-    mode: 'merge' | 'replace',
-  ): CfgEnvRow[] => {
-    if (incoming.length === 0) return prev
-    if (mode === 'replace') return incoming
-    const byKey = new Map(incoming.map((r) => [r.key.trim(), r]))
-    const kept = prev.map((r) => byKey.get(r.key.trim()) ?? r)
-    const existed = new Set(prev.map((r) => r.key.trim()))
-    return [...kept, ...incoming.filter((r) => !existed.has(r.key.trim()))]
-  }
-
-  // 导入结果落地：严格按 importScope 路由，只写该作用域对应的一份数据
-  const applyImport = (payload: {
-    command: string
-    envs: { key: string; value: string }[]
-    mergeMode: 'merge' | 'replace'
-  }) => {
-    const scope = importScope
-    if (!scope) return
-    const envRows: CfgEnvRow[] = payload.envs.map((r, i) => ({ id: Date.now() + i, key: r.key, value: r.value }))
-
-    // 原生部署才可能带启动命令；环境变量统一落到 nativeEnvs
-    if (scope === 'nativeCommand' && payload.command) {
-      setStartupCommand(
-        payload.mergeMode === 'replace' || !startupCommand
-          ? payload.command
-          : `${startupCommand}\n${payload.command}`,
-      )
-      setCmdTouched(true)
-      setCmdError(false)
-    }
-    setNativeEnvs((prev) => mergeEnvRows(prev, envRows, payload.mergeMode))
-    setEnvBlocked(null)
-    setImportScope(null)
   }
 
   // 存为模板：把当前「整单运行配置」打包
@@ -979,14 +1054,11 @@ export function CreateInferenceService({
     updatedAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
     runtimeMode: RUNTIME_LABEL[runtimeMode],
     framework,
-    recommendedSpec: selectedSpec ? `${selectedSpec.model} · ${selectedSpec.count}` : '未指定',
     shmPercent: shm,
-    deployMode: isNative ? undefined : deployMode === 'dist' ? '分布式并行' : '简易模式',
+    deployMode: isNative ? undefined : deployMode === 'dist' ? '自定义并行' : '默认并行',
     parallel: isNative || deployMode !== 'dist' ? undefined : { tp, pp, dp, ep },
-    configYaml: isNative || framework === 'KTransformer' ? undefined : paramRowsToYaml(configRows),
-    ktOptions: isNative || framework !== 'KTransformer' ? undefined : ktOptions,
+    configYaml: isNative ? undefined : configYaml.trim() || undefined,
     startupCommand: isNative ? startupCommand : undefined,
-    nativeEnvs: isNative ? toEnvItems(nativeEnvs) : undefined,
     workerEnvs: isNative ? undefined : toEnvItems(workerEnvs),
     headEnvs: isNative ? undefined : toEnvItems(headEnvs),
     elasticMode: isNative
@@ -996,46 +1068,45 @@ export function CreateInferenceService({
         : elastic === 'serverless'
           ? 'Serverless 模式'
           : '指标模式',
-    tags: ['自定义'],
   })
 
   // 「存为模板」弹窗里的整单摘要：让人一眼确认存了什么、没存什么
-  const templateSummary = (): { label: string; value: string }[] => {
+  const templateSummary = (): { label: string; value: ReactNode }[] => {
     const nonEmpty = (s: string) => s.split('\n').filter((l) => l.trim()).length
-    const envCount = isNative ? nativeEnvs.length : workerEnvs.length + headEnvs.length
+    const envCount = workerEnvs.length + headEnvs.length
     const configDesc = isNative
-      ? `启动命令 ${nonEmpty(startupCommand)} 行`
-      : framework === 'KTransformer'
-        ? `ktOptions · ${ktOptions.method} / ${ktOptions.attentionBackend}`
-        : `${configRows.filter((r) => r.key.trim()).length} 项推理参数`
-    const rows: { label: string; value: string }[] = [
-      { label: '运行模式', value: RUNTIME_LABEL[runtimeMode] },
+      ? `启动脚本 ${nonEmpty(startupCommand)} 行`
+      : `配置文件 ${nonEmpty(configYaml)} 行`
+    const rows: { label: string; value: ReactNode }[] = [
+      { label: '部署模式', value: RUNTIME_LABEL[runtimeMode] },
       { label: '推理框架', value: framework },
-      {
-        label: '部署模式',
-        value: isNative ? '原生部署（单副本）' : deployMode === 'dist' ? '分布式并行' : '简易模式',
-      },
     ]
-    if (!isNative && deployMode === 'dist') {
+    if (!isNative) {
       rows.push({
-        label: '模型并行',
-        value: `TP ${tp || '-'} / PP ${pp || '-'} / DP ${dp || '-'}${ep ? ' / EP 启用' : ''}`,
+        label: '并行策略',
+        value: deployMode === 'dist' ? '自定义并行' : '默认并行',
+      })
+      if (deployMode === 'dist') {
+        rows.push({
+          label: '模型并行',
+          value: `TP ${tp || '-'} / PP ${pp || '-'} / DP ${dp || '-'}${ep ? ' / EP 启用' : ''}`,
+        })
+      }
+      rows.push({
+        label: '弹性模式',
+        value:
+          elastic === 'resident' ? (
+            '常规模式'
+          ) : elastic === 'serverless' ? (
+            'Serverless 模式'
+          ) : (
+            <MetricModeLabel />
+          ),
       })
     }
-    rows.push(
-      {
-        label: '弹性模式',
-        value: isNative
-          ? '固定单副本'
-          : elastic === 'resident'
-            ? '常规模式'
-            : elastic === 'serverless'
-              ? 'Serverless 模式'
-              : '指标模式',
-      },
-      { label: '配置项', value: configDesc },
-      { label: '环境变量', value: `${envCount} 条` },
-    )
+    rows.push({ label: '配置项', value: configDesc })
+    // 简易部署的环境变量写在启动脚本里，模板不再单独存环境变量
+    if (!isNative) rows.push({ label: '环境变量', value: `${envCount} 条` })
     return rows
   }
 
@@ -1062,30 +1133,28 @@ export function CreateInferenceService({
       return
     }
     setImageError(null)
-    // 原生部署：启动命令是核心输入，必填
+    // 简易部署：副本数必填且 >= 1
+    if (isNative && (!nativeReplicas.trim() || Number(nativeReplicas) < 1)) {
+      setNativeReplicasError(true)
+      return
+    }
+    setNativeReplicasError(false)
+    // 简易部署：启动脚本是核心输入，必填
     if (isNative && !startupCommand.trim()) {
       setCmdError(true)
       return
     }
     setCmdError(false)
-    // 平台托管 + vLLM / SGLang：受管 / 非法 / 重复的参数名会与平台注入打架，直接拦截
-    if (!isNative && framework !== 'KTransformer') {
-      const blockedParams = blockedParamKeys(configRows)
-      if (blockedParams.length > 0) {
+    // 受管变量与非法键名会与平台注入冲突，直接拦截（仅分布式部署有独立环境变量）
+    if (!isNative) {
+      const blocked = blockedEnvKeys([...workerEnvs, ...headEnvs])
+      if (blocked.length > 0) {
         setAdvanced(true)
-        setConfigBlocked(blockedParams.join('、'))
+        setEnvBlocked(blocked.join('、'))
         return
       }
+      setEnvBlocked(null)
     }
-    setConfigBlocked(null)
-    // 受管变量与非法键名会与平台注入冲突，直接拦截
-    const blocked = blockedEnvKeys(isNative ? nativeEnvs : [...workerEnvs, ...headEnvs])
-    if (blocked.length > 0) {
-      setAdvanced(true)
-      setEnvBlocked(blocked.join('、'))
-      return
-    }
-    setEnvBlocked(null)
     // 指标模式的指标目录来自「算力规格」选中行, 未选则无法判定指标
     if (!isNative && elastic === 'metric' && specIdx === null) {
       setSpecError(true)
@@ -1154,6 +1223,7 @@ export function CreateInferenceService({
                 shrinkWindow: `${scaleDownHold} 秒`,
               }
 
+    const nativeReplicaStr = String(Math.max(1, Number(nativeReplicas) || 1))
     onSubmit?.({
       name: name.trim(),
       framework,
@@ -1163,16 +1233,13 @@ export function CreateInferenceService({
       scene: SCENE_LABEL[scene],
       runtimeMode: RUNTIME_LABEL[runtimeMode],
       startupCommand: isNative ? startupCommand.trim() : undefined,
-      nativeEnvs: isNative ? toEnvItems(nativeEnvs) : undefined,
-      configYaml:
-        !isNative && framework !== 'KTransformer' ? paramRowsToYaml(configRows) : undefined,
-      ktOptions: !isNative && framework === 'KTransformer' ? ktOptions : undefined,
+      configYaml: !isNative ? configYaml.trim() || undefined : undefined,
       workerEnvs: isNative ? undefined : toEnvItems(workerEnvs),
       headEnvs: isNative ? undefined : toEnvItems(headEnvs),
       templateUrlId: appliedTpl?.id,
-      deployMode: isNative ? '原生部署' : deployMode === 'dist' ? '分布式并行' : '简易模式',
+      deployMode: isNative ? '简易部署' : deployMode === 'dist' ? '自定义并行' : '默认并行',
       modelReplicas: isNative
-        ? '1'
+        ? nativeReplicaStr
         : elastic === 'resident'
           ? replicas
           : elastic === 'serverless'
@@ -1191,7 +1258,7 @@ export function CreateInferenceService({
         vendor: selectedCandidate.vendor,
         framework: selectedCandidate.framework,
       },
-      elastic: isNative ? { mode: '常规模式', replicas: '1' } : elasticDetail,
+      elastic: isNative ? { mode: '常规模式', replicas: nativeReplicaStr } : elasticDetail,
     })
   }
 
@@ -1241,16 +1308,18 @@ export function CreateInferenceService({
               <button
                 type="button"
                 onClick={() => setTplPickerOpen((v) => !v)}
+                title="从部署模板填充本期暂不实现，当前仅保留原型展示"
                 className={cn(
                   'flex h-8 items-center gap-2 rounded-[4px] border px-3 text-[12px] transition-colors',
                   appliedTpl
-                    ? 'border-[#b9d4ff] bg-[#f2f7ff] text-[#1668ff]'
-                    : 'border-[#dfe2e8] bg-white text-[#4e5969] hover:border-[#1668ff] hover:text-[#1668ff]',
+                    ? 'border-[#b9d4ff] bg-[#f2f7ff]'
+                    : 'border-[#dfe2e8] bg-white hover:border-[#b9d4ff]',
                 )}
               >
-                <span className="max-w-[220px] truncate">
-                  {appliedTpl ? `已套用：${appliedTpl.name}` : '从部署模板填充'}
-                </span>
+                <DeferredLabel
+                  label={appliedTpl ? `已套用：${appliedTpl.name}` : '从部署模板填充'}
+                  className="max-w-[240px] text-[12px]"
+                />
                 <ChevronDown
                   size={12}
                   className={cn('shrink-0 transition-transform', tplPickerOpen && 'rotate-180')}
@@ -1259,7 +1328,10 @@ export function CreateInferenceService({
               {tplPickerOpen && (
                 <>
                   <div className="fixed inset-0 z-10" onClick={() => setTplPickerOpen(false)} />
-                  <div className="absolute right-0 top-[38px] z-20 max-h-[320px] w-[420px] overflow-y-auto rounded-[6px] border border-[#ebeef5] bg-white py-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.10)]">
+                  <div className="absolute right-0 top-[38px] z-20 max-h-[320px] w-[420px] overflow-y-auto rounded-[6px] border border-[#ebeef5] bg-white pb-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.10)]">
+                    <div className="mb-1 border-b border-[#f0f1f3] bg-[#fffbe6] px-3.5 py-2 text-[11px] leading-4 text-[#ad6800]">
+                      「部署模板」本期暂不实现，以下模板仅保留原型展示。
+                    </div>
                     {templates?.map((t) => (
                       <button
                         key={t.id}
@@ -1324,30 +1396,26 @@ export function CreateInferenceService({
             </div>
           </Field>
 
-          {/* 运行模式：与部署场景正交，区分平台封装的企业级部署与兼容原生启动方式 */}
-          <Field label="运行模式" required alignTop tag={<NewTag code="F-NATIVE" compact />}>
+          {/* 部署模式：与部署场景正交，区分简易部署（直接跑启动脚本）与分布式部署（Ray 托管） */}
+          <Field label="部署模式" required alignTop tag={<NewTag code="F-NATIVE" compact />}>
             <div className="flex items-stretch gap-2.5">
               {([
                 {
-                  key: 'managed' as const,
-                  title: '平台托管',
-                  badge: '企业级',
-                  badgeClass: 'bg-[#e8f2ff] text-[#1668ff]',
-                  desc: '基于 Ray 托管，支持分布式并行与弹性伸缩',
+                  key: 'native' as const,
+                  title: '简易部署',
+                  desc: '直接运行启动脚本，固定副本，无弹性伸缩',
                 },
                 {
-                  key: 'native' as const,
-                  title: '原生部署',
-                  badge: '兼容模式',
-                  badgeClass: 'bg-[#f2f3f5] text-[#646a73]',
-                  desc: '直接运行原生启动命令，单机单副本，无弹性伸缩',
+                  key: 'managed' as const,
+                  title: '分布式部署',
+                  desc: '基于 Ray 托管，支持弹性伸缩与多机分布式并行',
                 },
               ]).map((m) => (
                 <button
                   key={m.key}
                   type="button"
                   disabled={mode === 'edit'}
-                  title={mode === 'edit' ? '运行模式创建后不可修改' : undefined}
+                  title={mode === 'edit' ? '部署模式创建后不可修改' : undefined}
                   onClick={() => setRuntimeMode(m.key)}
                   className={cn(
                     'w-[280px] text-left rounded-[4px] border px-4 py-3 transition-colors',
@@ -1365,14 +1433,6 @@ export function CreateInferenceService({
                   >
                     <Radio checked={runtimeMode === m.key} />
                     {m.title}
-                    <span
-                      className={cn(
-                        'rounded-[3px] px-2 text-[11px] font-normal leading-4',
-                        m.badgeClass,
-                      )}
-                    >
-                      {m.badge}
-                    </span>
                   </span>
                   <span className="mt-1.5 block text-[12px] leading-5 text-[#646a73]">{m.desc}</span>
                 </button>
@@ -1419,10 +1479,6 @@ export function CreateInferenceService({
               onChange={(v) => {
                 setFramework(v)
                 if (v === 'KTransformer') setElastic('resident')
-                // 未手动改过命令时，跟随框架切换到对应模板
-                if (!cmdTouched) {
-                  setStartupCommand(NATIVE_CMD_TEMPLATES[v] ?? NATIVE_CMD_TEMPLATES.vLLM)
-                }
               }}
             />
           </Field>
@@ -1432,7 +1488,7 @@ export function CreateInferenceService({
             required
             hint={
               isNative
-                ? '原生部署下，所选模型将以只读方式挂载到容器内的 $MODEL_PATH，可在下方启动命令中直接引用'
+                ? '简易部署下，所选模型将以只读方式挂载到容器内的 $MODEL_PATH，可在下方启动脚本中直接引用'
                 : undefined
             }
           >
@@ -1723,6 +1779,60 @@ export function CreateInferenceService({
             </div>
           </Field>
 
+          {isNative && (
+            <Field
+              label="副本数"
+              required
+              hint={
+                nativeReplicasError ? (
+                  <span className="text-[#f53f3f]">请输入大于等于 1 的整数</span>
+                ) : (
+                  '每个副本对应一个独立 Pod，独占上述算力规格；跨机并行请切换「分布式部署」'
+                )
+              }
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="relative w-[304px]">
+                  <input
+                    value={nativeReplicas}
+                    onChange={(e) => {
+                      setNativeReplicas(e.target.value.replace(/[^\d]/g, ''))
+                      setNativeReplicasError(false)
+                    }}
+                    className={cn(INPUT, 'w-full pr-7', nativeReplicasError && 'border-[#f53f3f]')}
+                  />
+                  <div className="absolute right-0 inset-y-0 w-6 flex flex-col border-l border-[#e2e5ec]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNativeReplicas(String(Math.max(1, Number(nativeReplicas || 0) + 1)))
+                        setNativeReplicasError(false)
+                      }}
+                      className="flex-1 flex items-center justify-center text-[#8f959e] hover:text-[#1668ff]"
+                    >
+                      <ChevronUp size={10} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNativeReplicas(String(Math.max(1, Number(nativeReplicas || 1) - 1)))
+                        setNativeReplicasError(false)
+                      }}
+                      className="flex-1 flex items-center justify-center border-t border-[#e2e5ec] text-[#8f959e] hover:text-[#1668ff]"
+                    >
+                      <ChevronDown size={10} />
+                    </button>
+                  </div>
+                </div>
+                {selectedSpec && Number(nativeReplicas) > 1 && (
+                  <span className="text-[12px] text-[#646a73]">
+                    共申请 {Number(nativeReplicas)} 个 Pod（{selectedSpec.count} × {Number(nativeReplicas)}）
+                  </span>
+                )}
+              </div>
+            </Field>
+          )}
+
           {/* 调度策略（可折叠） */}
           <div className="flex items-center gap-2 pt-2">
             <span className="w-[144px] text-right text-[13px] font-medium text-[#1668ff]">调度策略</span>
@@ -1900,7 +2010,7 @@ export function CreateInferenceService({
             required
             hint={
               isNative
-                ? '用于平台侧模型注册与路由标识。若启动命令中传入 --served-model-name，请与此处保持一致（可直接引用 $SERVED_MODEL_NAME）'
+                ? '用于平台侧模型注册与路由标识。若启动脚本中传入 --served-model-name，请与此处保持一致（可直接引用 $SERVED_MODEL_NAME）'
                 : undefined
             }
           >
@@ -1922,40 +2032,108 @@ export function CreateInferenceService({
             </div>
           </Field>
 
-          {/* 启动命令：原生部署专属必填项 */}
+          {/* 启动脚本：简易部署专属必填项 */}
           {isNative && (
             <Field
-              label="启动命令"
+              label="启动脚本"
               required
               alignTop
               hint={
                 cmdError ? (
-                  <span className="text-[#f53f3f]">请输入启动命令</span>
+                  <span className="text-[#f53f3f]">请输入启动脚本</span>
                 ) : (
-                  '命令将通过 /bin/sh -c 写入 Deployment 容器启动参数；可使用 $MODEL_PATH（模型目录）与 $SERVED_MODEL_NAME（实例模型名）。单机多卡请直接在命令中传参（如 --tensor-parallel-size），并确保并行数不超过上方所选规格的卡数。'
+                  <>
+                    <span className="block">
+                      内置变量：<code className="font-mono text-[#4e5969]">$MODEL_PATH</code> 为上方所选模型在容器内的挂载目录，
+                      <code className="font-mono text-[#4e5969]">$SERVED_MODEL_NAME</code> 为上方填写的实例模型名称，二者均由平台自动注入。
+                    </span>
+                    <span className="mt-0.5 block">
+                      单机多卡请直接在脚本中传参（如{' '}
+                      <code className="font-mono text-[#4e5969]">--tensor-parallel-size</code>），并确保并行数不超过上方所选规格的卡数。
+                    </span>
+                  </>
                 )
               }
             >
               <div className="w-full">
-                <div className="mb-1 flex items-center justify-end gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setImportScope('nativeCommand')}
-                    className="text-[11px] text-[#1668ff] hover:underline"
-                  >
-                    从脚本导入
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setStartupCommand(NATIVE_CMD_TEMPLATES[framework] ?? NATIVE_CMD_TEMPLATES.vLLM)
-                      setCmdTouched(false)
-                      setCmdError(false)
-                    }}
-                    className="text-[11px] text-[#1668ff] hover:underline"
-                  >
-                    恢复默认模板
-                  </button>
+                <div className="mb-1 flex items-center justify-end gap-1.5">
+                  <div ref={cmdExampleRef} className="relative inline-flex">
+                    <button
+                      type="button"
+                      onClick={() => setCmdExampleOpen((v) => !v)}
+                      title="查看启动脚本示例"
+                      aria-label="查看启动脚本示例"
+                      className={cn(
+                        'flex h-6 items-center gap-1 rounded-[3px] border px-1.5 text-[12px] transition-colors',
+                        cmdExampleOpen
+                          ? 'border-[#1668ff] bg-[#f2f7ff] text-[#1668ff]'
+                          : 'border-transparent text-[#4e5969] hover:border-[#1668ff] hover:text-[#1668ff]',
+                      )}
+                    >
+                      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <path
+                          d="M8 4.2C7.05 3.45 5.95 3 4.7 3H2.4a.6.6 0 0 0-.6.6v8.2c0 .33.27.6.6.6h2.3c1.25 0 2.35.45 3.3 1.2m0-9.4c.95-.75 2.05-1.2 3.3-1.2h2.3a.6.6 0 0 1 .6.6v8.2a.6.6 0 0 1-.6.6h-2.3c-1.25 0-2.35.45-3.3 1.2m0-9.4v9.4"
+                          stroke="currentColor"
+                          strokeWidth="1.2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                      脚本示例
+                    </button>
+                    {cmdExampleOpen && (
+                      <div className="absolute right-0 top-full z-30 mt-1.5 w-[560px] rounded-[6px] border border-[#ebeef5] bg-white p-4 shadow-[0_6px_20px_rgba(0,0,0,0.12)]">
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="text-[14px] font-medium text-[#1f2329]">
+                            启动脚本示例（{framework}）
+                          </span>
+                          <div className="flex items-center gap-2.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void navigator.clipboard?.writeText(cmdExample)
+                                setCmdCopied(true)
+                                window.setTimeout(() => setCmdCopied(false), 1500)
+                              }}
+                              className="flex items-center gap-1 text-[12px] text-[#1668ff] hover:underline"
+                            >
+                              {cmdCopied ? <Check size={11} /> : <Copy size={11} />}
+                              {cmdCopied ? '已复制' : '复制'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setStartupCommand(cmdExample)
+                                setCmdError(false)
+                                setCmdExampleOpen(false)
+                                setCmdCopied(false)
+                              }}
+                              className="text-[12px] text-[#1668ff] hover:underline"
+                            >
+                              填入编辑区
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCmdExampleOpen(false)
+                                setCmdCopied(false)
+                              }}
+                              aria-label="关闭"
+                              className="flex h-5 w-5 items-center justify-center rounded-[3px] text-[#8f959e] hover:bg-[#f2f3f5] hover:text-[#4e5969]"
+                            >
+                              <X size={12} />
+                            </button>
+                          </div>
+                        </div>
+                        <p className="mt-1 text-[12px] leading-5 text-[#8f959e]">
+                          按当前框架（{framework}）与算力规格（{specCards} 卡）生成，可直接复制粘贴到下方输入框，环境变量以 export 写在脚本内。
+                        </p>
+                        <pre className="mt-2.5 max-h-[360px] overflow-auto rounded-[4px] bg-[#f5f6f7] px-3.5 py-2.5 font-mono text-[12px] leading-5 text-[#4e5969]">
+                          {cmdExample}
+                        </pre>
+                      </div>
+                    )}
+                  </div>
                   <button
                     type="button"
                     onClick={() => setCmdExpanded(!cmdExpanded)}
@@ -1969,44 +2147,78 @@ export function CreateInferenceService({
                   className={cn(
                     'flex w-full overflow-hidden rounded-[4px] border bg-white font-mono text-[12px] leading-6',
                     cmdError ? 'border-[#f53f3f]' : 'border-[#ebeef5]',
-                    cmdExpanded ? 'h-[320px]' : 'h-[196px]',
+                    cmdExpanded ? 'h-[560px]' : 'h-[312px]',
                   )}
                 >
-                  <div className="w-10 shrink-0 select-none border-r border-[#ebeef5] bg-[#f7f8fa] py-1.5 pr-2.5 text-right text-[#8f959e]">
-                    {Array.from({ length: Math.max(1, startupCommand.split('\n').length) }, (_, idx) => (
+                  <div
+                    ref={cmdGutterRef}
+                    className="w-10 shrink-0 select-none overflow-hidden border-r border-[#ebeef5] bg-[#f7f8fa] pb-6 pt-1.5 pr-2.5 text-right text-[#8f959e]"
+                  >
+                    {Array.from({ length: cmdLineCount }, (_, idx) => (
                       <div key={idx}>{idx + 1}</div>
                     ))}
                   </div>
-                  <div className="relative flex-1 overflow-auto">
+                  <div className="relative flex-1 overflow-hidden">
                     <textarea
                       value={startupCommand}
                       onChange={(e) => {
                         setStartupCommand(e.target.value)
-                        setCmdTouched(true)
                         setCmdError(false)
                       }}
+                      onScroll={(e) => {
+                        if (cmdGutterRef.current) cmdGutterRef.current.scrollTop = e.currentTarget.scrollTop
+                      }}
+                      wrap="off"
                       spellCheck={false}
-                      placeholder="vllm serve $MODEL_PATH --served-model-name $SERVED_MODEL_NAME"
-                      className="h-full w-full resize-none bg-transparent px-2.5 py-1.5 font-mono text-[12px] leading-6 text-[#4e5969] outline-none placeholder:text-[#a8adb7]"
+                      placeholder="请直接复制粘贴启动脚本（支持 export 环境变量与完整 Bash 命令，可点击右上角查看示例）"
+                      className="h-full w-full resize-none overflow-auto whitespace-pre bg-transparent px-2.5 py-1.5 font-mono text-[12px] leading-6 text-[#4e5969] outline-none placeholder:text-[#a8adb7]"
                     />
                   </div>
                 </div>
+                {(tpExceedsSpec || scriptCheck.hasBackground || scriptCheck.overridesModelPath) && (
+                  <div className="mt-1.5 space-y-1">
+                    {tpExceedsSpec && (
+                      <div className="flex items-start gap-1 text-[12px] leading-5 text-[#fa8c16]">
+                        <TriangleAlert size={12} className="mt-1 shrink-0" />
+                        <span>
+                          脚本中指定了并行数 {cmdTp}，超过当前所选规格的 {specCards} 卡，可能导致无法调度或显存不足（仅提醒，不阻止提交）
+                        </span>
+                      </div>
+                    )}
+                    {scriptCheck.hasBackground && (
+                      <div className="flex items-start gap-1 text-[12px] leading-5 text-[#fa8c16]">
+                        <TriangleAlert size={12} className="mt-1 shrink-0" />
+                        <span>
+                          检测到后台运行（<code className="font-mono">nohup</code> 或行尾 <code className="font-mono">&</code>），容器主进程退出后 Pod 会被反复重启，建议前台启动（仅提醒，不阻止提交）
+                        </span>
+                      </div>
+                    )}
+                    {scriptCheck.overridesModelPath && (
+                      <div className="flex items-start gap-1 text-[12px] leading-5 text-[#fa8c16]">
+                        <TriangleAlert size={12} className="mt-1 shrink-0" />
+                        <span>
+                          脚本内重新赋值了 <code className="font-mono">MODEL_PATH</code>，会覆盖平台挂载的模型目录，请确认路径确实存在（仅提醒，不阻止提交）
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </Field>
           )}
 
           {!isNative && (
-            <Field label="部署模式" required alignTop>
+            <Field label="并行策略" required alignTop>
             <div className="flex items-stretch gap-2.5">
               {[
                 {
                   key: 'simple' as const,
-                  title: '简易模式',
+                  title: '默认并行',
                   desc: '一般30B以下小参数或量化后模型，默认仅张量并行',
                 },
                 {
                   key: 'dist' as const,
-                  title: '分布式并行',
+                  title: '自定义并行',
                   desc: '超大参数或MoE模型大规模部署，需要多种并行策略',
                 },
               ].map((m) => (
@@ -2087,67 +2299,109 @@ export function CreateInferenceService({
             </Field>
           )}
 
-          {/* 高级配置：推理参数 / KTransformer 参数 / 环境变量
-              平台托管下 vLLM / SGLang 的 config 是 YAML 键值，用参数表填（枚举已知项 + 自定义参数）；
-              原生部署的启动命令走「从脚本导入」，两种形态互不影响。 */}
+          {/* 高级配置：仅分布式部署需要（简易部署的环境变量直接写在启动脚本里，
+              配置文件也由启动脚本参数表达，因此整块隐藏） */}
+          {!isNative && (
+          <>
           <div className="flex items-center gap-2 pt-2">
             <span className="w-[144px] text-right text-[13px] font-medium text-[#1668ff]">高级配置</span>
             <button
               type="button"
               onClick={() => setAdvanced(!advanced)}
-              className="flex h-4 w-4 items-center justify-center rounded-[4px] border border-[#1668ff] text-[#1668ff] hover:bg-[#eef4ff]"
+              className="flex h-4 w-4 items-center justify-center rounded-[2px] border border-[#1668ff] text-[#1668ff] hover:bg-[#eef4ff]"
               title={advanced ? '收起高级配置' : '展开高级配置'}
             >
               {advanced ? <Minus size={11} /> : <Plus size={11} />}
             </button>
-            <NewTag code="F-CONFIG" compact />
             {!advanced && (
               <span className="text-[11px] text-[#8f959e]">
-                {isNative
-                  ? '环境变量'
-                  : framework === 'KTransformer'
-                    ? 'KTransformer 参数 / 环境变量'
-                    : '推理参数 / 环境变量'}
+                配置文件 / 环境变量
               </span>
             )}
           </div>
           {advanced && (
             <div className="space-y-5">
-              {/* 推理参数：平台托管下 vLLM / SGLang 的 config YAML 用表格填，原生部署走启动命令 */}
-              {!isNative && framework !== 'KTransformer' && (
-                <Field
-                  label="推理参数"
-                  alignTop
-                  hint={
-                    configBlocked ? (
-                      <span className="text-[#f53f3f]">
-                        推理参数有误（平台接管 / 重复 / 非法参数名），请修正后再提交：{configBlocked}
-                      </span>
-                    ) : (
-                      '这些参数会以键值写入 config（等价于 vLLM / SGLang 的 --flag），由 CR 控制器注入'
-                    )
-                  }
-                >
-                  <ConfigParamTable
-                    framework={framework}
-                    rows={configRows}
-                    onChange={(rows) => {
-                      setConfigRows(rows)
-                      setConfigBlocked(null)
-                    }}
-                  />
+              {/* 配置文件：所有框架统一用 YAML 编辑器，右上角提供参数说明 */}
+              <Field label="配置文件" alignTop>
+                  <div className="w-full">
+                    <div className="mb-1 flex justify-end">
+                      <div
+                        className="relative inline-flex"
+                        onMouseEnter={() => setConfigHelpOpen(true)}
+                        onMouseLeave={() => setConfigHelpOpen(false)}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setConfigHelpOpen((v) => !v)}
+                          title="参数说明"
+                          aria-label="参数说明"
+                          className={cn(
+                            'flex h-6 w-6 items-center justify-center rounded-[3px] border transition-colors',
+                            configHelpOpen
+                              ? 'border-[#1668ff] text-[#1668ff]'
+                              : 'border-transparent text-[#1f2329] hover:border-[#1668ff] hover:text-[#1668ff]',
+                          )}
+                        >
+                          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                            <path
+                              d="M8 4.2C7.05 3.45 5.95 3 4.7 3H2.4a.6.6 0 0 0-.6.6v8.2c0 .33.27.6.6.6h2.3c1.25 0 2.35.45 3.3 1.2m0-9.4c.95-.75 2.05-1.2 3.3-1.2h2.3a.6.6 0 0 1 .6.6v8.2a.6.6 0 0 1-.6.6h-2.3c-1.25 0-2.35.45-3.3 1.2m0-9.4v9.4"
+                              stroke="currentColor"
+                              strokeWidth="1.2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                            <path d="M3.6 5.9h2.7M3.6 8h2.7M3.6 10.1h2.1" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" />
+                            <text x="11.2" y="10.2" fontSize="7.5" fontWeight="600" fill="currentColor" textAnchor="middle">
+                              ?
+                            </text>
+                          </svg>
+                        </button>
+                        {configHelpOpen && (
+                          <div className="absolute bottom-full right-0 z-30 pb-2.5">
+                            <div className="relative w-[560px] rounded-[6px] border border-[#ebeef5] bg-white p-5 text-[13px] leading-6 text-[#4e5969] shadow-[0_6px_20px_rgba(0,0,0,0.12)]">
+                              <div className="mb-2.5 text-[15px] font-medium text-[#1f2329]">参数说明</div>
+                              <div className="space-y-1.5">
+                                <div>
+                                  <span className="font-semibold text-[#1f2329]">max-model-len：</span>
+                                  模型上下文长度。如未指定，将自动从模型配置中推导。例如16384
+                                </div>
+                                <div>
+                                  <span className="font-semibold text-[#1f2329]">hf-override HuggingFace：</span>
+                                  配置的额外参数。需要有效的 JSON 字符串。例如{' '}
+                                  {`'{"architectures":["DeepseekVLV2ForCausalLM"]}'`}
+                                </div>
+                                <div>例如：</div>
+                                <pre className="mt-1.5 overflow-x-auto rounded-[4px] bg-[#f5f6f7] px-3.5 py-2.5 font-mono text-[12px] leading-6 text-[#4e5969]">
+                                  {`max-model-len: 16384\nhf-override HuggingFace: '{"architectures":["DeepseekVLV2ForCausalLM"]}'`}
+                                </pre>
+                              </div>
+                              <div className="absolute -bottom-[6px] right-2 h-3 w-3 rotate-45 border-b border-r border-[#ebeef5] bg-white" />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex h-[196px] w-full overflow-hidden rounded-[2px] border border-[#e5e6eb] bg-white font-mono text-[12px] leading-6">
+                      <div className="w-10 shrink-0 select-none border-r border-[#e5e6eb] bg-[#f7f8fa] py-1.5 pr-2.5 text-right text-[#8f959e]">
+                        {Array.from({ length: configLines }, (_, idx) => (
+                          <div key={idx}>{idx + 1}</div>
+                        ))}
+                      </div>
+                      <div className="relative flex-1 overflow-auto">
+                        <div className="pointer-events-none absolute inset-x-0 top-1.5 h-6 bg-[#eef4ff]/70" />
+                        <textarea
+                          value={configYaml}
+                          onChange={(e) => setConfigYaml(e.target.value)}
+                          spellCheck={false}
+                          placeholder="max-model-len: 16384"
+                          className="relative z-10 h-full w-full resize-none bg-transparent px-2.5 py-1.5 font-mono text-[12px] leading-6 text-[#4e5969] outline-none placeholder:text-[#a8adb7]"
+                        />
+                      </div>
+                    </div>
+                  </div>
                 </Field>
-              )}
 
-              {/* KTransformer 走 CRD 结构化参数，与 YAML 二选一 */}
-              {!isNative && framework === 'KTransformer' && (
-                <Field label="KTransformer 参数" alignTop>
-                  <KtOptionsForm value={ktOptions} onChange={setKtOptions} />
-                </Field>
-              )}
-
-              {/* 环境变量：原生部署单表（Deployment 无 Head / Worker 角色，支持批量导入）；
-                  平台托管分 Head / Worker 两张表，逐行添加，不提供批量导入（与现网产品一致） */}
+              {/* 环境变量：分布式部署分 Head / Worker 两张表，逐行添加，不提供批量导入（与现网产品一致） */}
               <Field
                 label="环境变量"
                 alignTop
@@ -2157,48 +2411,36 @@ export function CreateInferenceService({
                   ) : undefined
                 }
               >
-                {isNative ? (
-                  <EnvEditor
-                    rows={nativeEnvs}
-                    onChange={(rows) => {
-                      setNativeEnvs(rows)
-                      setEnvBlocked(null)
-                    }}
-                    onImport={() => setImportScope('envNative')}
-                    emptyHint="暂无环境变量"
-                  />
-                ) : (
-                  <div className="w-full space-y-4">
-                    <div className="space-y-1.5">
-                      <div className="text-[12px] text-[#8f959e]">Head 环境变量</div>
-                      <EnvEditor
-                        rows={headEnvs}
-                        onChange={(rows) => {
-                          setHeadEnvs(rows)
-                          setEnvBlocked(null)
-                        }}
-                        emptyHint="暂无 Head 环境变量"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <div className="text-[12px] text-[#8f959e]">Worker 环境变量</div>
-                      <EnvEditor
-                        rows={workerEnvs}
-                        onChange={(rows) => {
-                          setWorkerEnvs(rows)
-                          setEnvBlocked(null)
-                        }}
-                        emptyHint="暂无 Worker 环境变量"
-                      />
-                    </div>
+                <div className="w-full space-y-4">
+                  <div className="space-y-1.5">
+                    <div className="text-[12px] text-[#8f959e]">Head 环境变量</div>
+                    <EnvEditor
+                      rows={headEnvs}
+                      onChange={(rows) => {
+                        setHeadEnvs(rows)
+                        setEnvBlocked(null)
+                      }}
+                    />
                   </div>
-                )}
+                  <div className="space-y-1.5">
+                    <div className="text-[12px] text-[#8f959e]">Worker 环境变量</div>
+                    <EnvEditor
+                      rows={workerEnvs}
+                      onChange={(rows) => {
+                        setWorkerEnvs(rows)
+                        setEnvBlocked(null)
+                      }}
+                    />
+                  </div>
+                </div>
               </Field>
             </div>
           )}
+          </>
+          )}
         </Section>
 
-        {/* 弹性伸缩：原生部署固定单副本，不支持弹性伸缩，整块隐藏 */}
+        {/* 弹性伸缩：简易部署仅支持固定副本（在资源规格内配置），不支持自动弹性伸缩，整块隐藏 */}
         {!isNative && (
         <Section
           title="弹性伸缩"
@@ -2214,7 +2456,7 @@ export function CreateInferenceService({
                 ? '一般用于稳定负载，无需频繁扩缩容场景'
                 : elastic === 'serverless'
                   ? '一般用于负载变化较大场景，根据请求情况自动扩缩容，无需人工干预'
-                  : '根据算力使用情况自动伸缩：负载升高时增加实例，负载回落后释放资源，避免算力长期闲置'
+                  : '指标模式暂不实现，当前仅保留原型展示：根据算力使用情况自动伸缩，负载升高时增加实例，负载回落后释放资源'
             }
           >
             <div className="flex items-center gap-5 h-9">
@@ -2244,7 +2486,7 @@ export function CreateInferenceService({
               <button
                 onClick={() => !ktLimited && setElastic('metric')}
                 disabled={ktLimited}
-                title={ktLimited ? 'KTransformer 暂不支持指标模式' : undefined}
+                title={ktLimited ? 'KTransformer 暂不支持指标模式' : '指标模式暂不实现，当前仅保留原型展示'}
                 className={cn(
                   'flex items-center gap-1.5 text-[13px]',
                   elastic === 'metric' ? 'text-[#1668ff]' : 'text-[#1f2329]',
@@ -2252,7 +2494,7 @@ export function CreateInferenceService({
                 )}
               >
                 <Radio checked={elastic === 'metric'} />
-                指标模式
+                <MetricModeLabel />
               </button>
             </div>
           </Field>
@@ -2397,6 +2639,13 @@ export function CreateInferenceService({
           {/* ---- 指标模式：与 Serverless 同构，按算力指标调整副本范围 ---- */}
           {elastic === 'metric' && (
             <>
+              <div className="flex items-start gap-5">
+                <span className={cn('shrink-0', LABEL_W)} />
+                <div className="flex items-center gap-1.5 rounded-[4px] border border-[#ffd591] bg-[#fffbe6] px-3 py-1.5 text-[12px] text-[#ad6800]">
+                  <TriangleAlert size={13} className="shrink-0" />
+                  <span>「指标模式」暂不实现，以下配置项仅保留原型设计供参考。</span>
+                </div>
+              </div>
               <Field label="算力型号" required>
                 {selectedModel ? (
                   <div className="flex items-center gap-2 h-8 text-[12px]">
@@ -2740,7 +2989,7 @@ export function CreateInferenceService({
                       </span>
                     </div>
                     <div className="flex justify-between">
-                      <span>模型副本数</span>
+                      <span>{isNative ? '副本数' : '模型副本数'}</span>
                       <span className="text-[#1f2329]">{activeReplicaCount} 个</span>
                     </div>
                     <div className="flex justify-between border-t border-[#f0f1f3] pt-2 font-medium text-[#1f2329]">
@@ -2771,9 +3020,10 @@ export function CreateInferenceService({
                 setSaveTplDone(false)
                 setSaveTplOpen(true)
               }}
-              className="h-9 px-5 rounded-[4px] border border-[#dfe2e8] bg-white text-[13px] text-[#1f2329] hover:border-[#1668ff] hover:text-[#1668ff]"
+              title="存为模板本期暂不实现，当前仅保留原型展示"
+              className="h-9 px-4 rounded-[4px] border border-[#dfe2e8] bg-white hover:border-[#b9d4ff]"
             >
-              存为模板
+              <DeferredLabel label="存为模板" className="text-[13px]" />
             </button>
           )}
           <button
@@ -2794,14 +3044,6 @@ export function CreateInferenceService({
       </div>
 
       </div>
-
-      {/* 导入弹窗：作用域决定只写哪一份数据，环境变量导入不会碰命令 / 配置 */}
-      <ImportScriptModal
-        open={importScope !== null}
-        target={importScope === 'nativeCommand' ? 'nativeCommand' : 'envOnly'}
-        onClose={() => setImportScope(null)}
-        onApply={applyImport}
-      />
 
       {/* 存为模板：把当前整单运行配置打包，供其它实例复用 */}
       <SaveTemplateModal

@@ -59,8 +59,8 @@ export function StatusBadge({ status }: { status: 'off' | 'running' }) {
   return (
     <span
       className={cn(
-        'shrink-0 rounded-[2px] px-1.5 py-px text-[11px] leading-4 text-white',
-        status === 'running' ? 'bg-[#52c41a]' : 'bg-[#2e2e2e]',
+        'shrink-0 rounded-[4px] px-2 py-0.5 text-[11px] leading-4 text-white',
+        status === 'running' ? 'bg-[#52c41a]' : 'bg-[#2b2e33]',
       )}
     >
       {status === 'running' ? '运行中' : '已关机'}
@@ -110,6 +110,68 @@ export function AnthropicIcon({ size = 14, className }: { size?: number; classNa
     >
       <path d="M17.3041 3.541h-3.6718l6.696 16.918H24Zm-10.6082 0L0 20.459h3.7442l1.3693-3.5527h7.0052l1.3693 3.5528h3.7442L10.5363 3.5409Zm-.3712 10.2232 2.2914-5.9456 2.2914 5.9456Z" />
     </svg>
+  )
+}
+
+/** 指标模式统一展示：删除线 + 「暂不实现」标注 */
+export function MetricModeLabel({
+  className,
+  hideNote,
+}: {
+  className?: string
+  hideNote?: boolean
+}) {
+  return (
+    <span
+      className={cn('inline-flex min-w-0 items-center gap-1', className)}
+      title="指标模式（暂不实现）"
+    >
+      <span className="shrink-0 text-[#8f959e] line-through">指标模式</span>
+      {!hideNote && (
+        <span className="shrink-0 whitespace-nowrap rounded-[3px] border border-[#e5e6eb] bg-[#f7f8fa] px-1.5 py-0.5 text-[10px] leading-none text-[#8f959e]">
+          暂不实现
+        </span>
+      )}
+    </span>
+  )
+}
+
+/** 本期不实现标注：删除线 + 灰色徽标（与「指标模式」同一套约定） */
+export function DeferredLabel({
+  label,
+  note = '暂不实现',
+  inverted = false,
+  hideNote,
+  className,
+}: {
+  label: string
+  note?: string
+  /** 白字底色（如选中态 Tab、蓝色按钮）上使用 */
+  inverted?: boolean
+  hideNote?: boolean
+  className?: string
+}) {
+  return (
+    <span
+      className={cn('inline-flex min-w-0 items-center gap-1.5', className)}
+      title={`${label}（${note}）`}
+    >
+      <span className={cn('min-w-0 truncate line-through', inverted ? 'text-white/85' : 'text-[#8f959e]')}>
+        {label}
+      </span>
+      {!hideNote && (
+        <span
+          className={cn(
+            'shrink-0 whitespace-nowrap rounded-[3px] border px-1.5 py-0.5 text-[10px] leading-none',
+            inverted
+              ? 'border-white/35 bg-white/15 text-white'
+              : 'border-[#e5e6eb] bg-[#f7f8fa] text-[#8f959e]',
+          )}
+        >
+          {note}
+        </span>
+      )}
+    </span>
   )
 }
 

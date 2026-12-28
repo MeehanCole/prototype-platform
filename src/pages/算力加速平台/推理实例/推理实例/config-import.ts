@@ -1,8 +1,8 @@
 /**
- * 推理实例 · 配置文件 / 启动命令 / 环境变量 的纯数据层
+ * 推理实例 · 配置文件 / 启动脚本 / 环境变量 的纯数据层
  *
  * 为什么需要这一层：
- *   平台托管（KubeRay）下 `vllmOption.config` 是一段 **YAML 字符串**，渲染成 ConfigMap
+ *   分布式部署（KubeRay）下 `vllmOption.config` 是一段 **YAML 字符串**，渲染成 ConfigMap
  *   后以 `SERVING_CONFIG_FILE` 挂载；用户习惯直接粘贴 `vllm serve --xx xx` 的命令行，
  *   直接粘进 YAML 会把整段配置解析坏。因此需要把「命令行 / .env 脚本」翻译成
  *   「YAML 键值 + 环境变量」，并把由 CR 控制器接管的参数/变量剔除出去。
@@ -21,31 +21,6 @@ export interface EnvItem {
   value: string
 }
 
-/** 平台托管 + KTransformer 的结构化参数（KTransformer 不走 config YAML） */
-export interface KtOptionsConfig {
-  method: string
-  attentionBackend: string
-  cpuinfer: string
-  cpuInferMode: 'auto' | 'manual'
-  threadpoolCount: string
-  threadPoolMode: 'auto' | 'manual'
-  gpuExperts: string
-  gpuPrefillTokenThreshold: string
-  enableDynamicExpertUpdate: boolean
-}
-
-export const DEFAULT_KT_OPTIONS: KtOptionsConfig = {
-  method: 'AMXINT4',
-  attentionBackend: 'flashinfer',
-  cpuinfer: '',
-  cpuInferMode: 'auto',
-  threadpoolCount: '',
-  threadPoolMode: 'auto',
-  gpuExperts: '8',
-  gpuPrefillTokenThreshold: '2048',
-  enableDynamicExpertUpdate: true,
-}
-
 /** 部署模板：整单可复用的部署配置（不含实例名 / 资源池 / 规格） */
 export interface DeployTemplate {
   id: string
@@ -54,21 +29,16 @@ export interface DeployTemplate {
   source: 'official' | 'custom'
   creator: string
   updatedAt: string
-  runtimeMode: '平台托管' | '原生部署'
+  runtimeMode: '分布式部署' | '简易部署'
   framework: string
-  /** 推荐规格，仅作提示（如「单机 2 卡」） */
-  recommendedSpec: string
   shmPercent: string
-  deployMode?: '简易模式' | '分布式并行'
+  deployMode?: '默认并行' | '自定义并行'
   parallel?: { tp: string; pp: string; dp: string; ep: boolean }
   configYaml?: string
-  ktOptions?: KtOptionsConfig
   startupCommand?: string
   workerEnvs?: EnvItem[]
   headEnvs?: EnvItem[]
-  nativeEnvs?: EnvItem[]
   elasticMode?: '常规模式' | 'Serverless 模式' | '指标模式'
-  tags?: string[]
 }
 
 // ---------------------------------------------------------------- 受管清单
@@ -422,158 +392,6 @@ export const toEnvItems = (rows: EnvRow[]): EnvItem[] =>
 export const toEnvRows = (items?: EnvItem[]): EnvRow[] =>
   (items ?? []).map((r, i) => ({ id: i + 1, key: r.key, value: r.value }))
 
-// ---------------------------------------------------------------- 框架常用参数
-
-/**
- * 平台托管下 `vllmOption.config` / SGLang 配置是一段 YAML 键值，
- * 直接给空白编辑器用户根本不知道该填什么。这里给每个框架一份「常用参数目录」：
- * 参数名走可搜索下拉（也允许自己敲），值按类型给对应的输入控件。
- *
- * 为什么不列全：vLLM / SGLang 的可用参数随镜像版本剧烈变化（vLLM 180+ 项），
- * 写死的全量清单换个镜像版本就成了误导，所以只固化高频调优项，其余用自定义参数补。
- */
-export type FrameworkParamType = 'number' | 'boolean' | 'enum' | 'string' | 'json'
-
-export interface FrameworkParamOption {
-  key: string
-  /** 分组名，下拉里做小节标题 */
-  group: string
-  desc: string
-  type: FrameworkParamType
-  /** type === 'enum' 时的候选值 */
-  options?: string[]
-  /** 占位里展示的推荐值，不自动填充 */
-  defaultValue?: string
-  placeholder?: string
-}
-
-/** 表单里的一行推理参数 */
-export interface ConfigParamRow {
-  id: number
-  key: string
-  value: string
-}
-
-export const VLLM_COMMON_PARAMS: FrameworkParamOption[] = [
-  // 上下文与显存
-  { key: 'max-model-len', group: '上下文与显存', desc: '模型上下文长度，超过训练长度的部分会被截断', type: 'number', defaultValue: '16384' },
-  { key: 'gpu-memory-utilization', group: '上下文与显存', desc: '单卡显存占用比例（0~1），调大可换更长上下文', type: 'number', defaultValue: '0.9' },
-  { key: 'kv-cache-dtype', group: '上下文与显存', desc: 'KV Cache 精度，fp8 可显著降低显存占用', type: 'enum', options: ['auto', 'fp8', 'fp8_e5m2', 'fp8_e4m3'], defaultValue: 'auto' },
-  { key: 'max-num-seqs', group: '上下文与显存', desc: '单批次最大并发序列数，影响吞吐与显存', type: 'number', defaultValue: '256' },
-  { key: 'max-num-batched-tokens', group: '上下文与显存', desc: '单批次最大 token 数，越大吞吐越高但首 token 延迟上升', type: 'number', defaultValue: '8192' },
-  { key: 'swap-space', group: '上下文与显存', desc: '每卡可换出的 CPU 内存（GiB）', type: 'number', defaultValue: '4' },
-  { key: 'block-size', group: '上下文与显存', desc: 'KV Cache 分块大小，需与注意力后端匹配', type: 'enum', options: ['16', '32', '64'], defaultValue: '16' },
-
-  // 精度与推理优化
-  { key: 'dtype', group: '精度与推理优化', desc: '模型计算精度，auto 会读取模型配置', type: 'enum', options: ['auto', 'half', 'bfloat16', 'float16', 'float32'], defaultValue: 'auto' },
-  { key: 'quantization', group: '精度与推理优化', desc: '量化方式；镜像内未装对应 kernel 时会启动失败', type: 'enum', options: ['awq', 'gptq', 'fp8', 'squeezellm', 'bitsandbytes'], placeholder: '如 awq' },
-  { key: 'enable-prefix-caching', group: '精度与推理优化', desc: '开启前缀缓存，多轮对话 / 固定 system prompt 收益明显', type: 'boolean', defaultValue: 'true' },
-  { key: 'enable-chunked-prefill', group: '精度与推理优化', desc: '分块预填充，长 prompt 下降低首 token 延迟', type: 'boolean', defaultValue: 'true' },
-  { key: 'enforce-eager', group: '精度与推理优化', desc: '关闭 CUDA Graph，省显存但吞吐下降；排障时可临时开启', type: 'boolean', defaultValue: 'false' },
-  { key: 'disable-custom-all-reduce', group: '精度与推理优化', desc: '禁用自定义 AllReduce，多卡通信异常时的兜底开关', type: 'boolean', defaultValue: 'false' },
-  { key: 'disable-log-requests', group: '精度与推理优化', desc: '关闭逐请求日志，高并发下可减少日志开销', type: 'boolean', defaultValue: 'false' },
-
-  // Tool Call 与推理输出
-  { key: 'enable-auto-tool-choice', group: 'Tool Call 与推理输出', desc: '开启自动工具调用，需同时指定 tool-call-parser', type: 'boolean', defaultValue: 'false' },
-  { key: 'tool-call-parser', group: 'Tool Call 与推理输出', desc: '工具调用解析器，需与模型输出格式匹配', type: 'enum', options: ['hermes', 'llama3_json', 'mistral', 'internlm', 'pythonic'], placeholder: '如 hermes' },
-  { key: 'reasoning-parser', group: 'Tool Call 与推理输出', desc: '思维链解析器，把推理内容与正式回答分开返回', type: 'enum', options: ['deepseek_r1', 'deepseek_v3', 'granite', 'qwen3'], placeholder: '如 deepseek_r1' },
-  { key: 'chat-template', group: 'Tool Call 与推理输出', desc: '自定义对话模板文件路径，模型自带模板不适用时使用', type: 'string', placeholder: '如 /opt/templates/qwen.jinja' },
-
-  // 模型加载与兼容
-  { key: 'trust-remote-code', group: '模型加载与兼容', desc: '允许执行模型仓库里的自定义代码，非官方结构模型通常需要', type: 'boolean', defaultValue: 'true' },
-  { key: 'rope-scaling', group: '模型加载与兼容', desc: '位置编码外推配置，JSON 对象写法', type: 'json', placeholder: '{"rope_type":"dynamic","factor":2.0}' },
-  { key: 'hf-overrides', group: '模型加载与兼容', desc: '覆盖 HuggingFace 模型配置项，JSON 对象写法', type: 'json', placeholder: '{"max_position_embeddings":32768}' },
-  { key: 'limit-mm-per-prompt', group: '模型加载与兼容', desc: '单请求多模态输入数量上限，JSON 对象写法', type: 'json', placeholder: '{"image":4,"video":1}' },
-  { key: 'enable-lora', group: '模型加载与兼容', desc: '开启 LoRA 适配器加载', type: 'boolean', defaultValue: 'false' },
-  { key: 'max-lora-rank', group: '模型加载与兼容', desc: 'LoRA 最大秩，需不小于实际适配器秩', type: 'number', defaultValue: '64' },
-]
-
-export const SGLANG_COMMON_PARAMS: FrameworkParamOption[] = [
-  // 上下文与显存
-  { key: 'context-length', group: '上下文与显存', desc: '模型上下文长度上限', type: 'number', defaultValue: '32768' },
-  { key: 'mem-fraction-static', group: '上下文与显存', desc: '静态分配显存占比（0~1），剩余留给 KV Cache', type: 'number', defaultValue: '0.85' },
-  { key: 'max-running-requests', group: '上下文与显存', desc: '同时处理的最大请求数', type: 'number', defaultValue: '256' },
-  { key: 'chunked-prefill-size', group: '上下文与显存', desc: '分块预填充的块大小，-1 表示关闭', type: 'number', defaultValue: '8192' },
-
-  // 精度与推理优化
-  { key: 'dtype', group: '精度与推理优化', desc: '模型计算精度', type: 'enum', options: ['auto', 'half', 'bfloat16', 'float16'], defaultValue: 'auto' },
-  { key: 'quantization', group: '精度与推理优化', desc: '量化方式，需镜像内具备对应 kernel', type: 'enum', options: ['fp8', 'awq', 'gptq', 'w8a8_int8'], placeholder: '如 fp8' },
-  { key: 'enable-torch-compile', group: '精度与推理优化', desc: '开启 torch.compile，首启变慢但稳态吞吐提升', type: 'boolean', defaultValue: 'false' },
-  { key: 'disable-radix-cache', group: '精度与推理优化', desc: '关闭 Radix 前缀缓存', type: 'boolean', defaultValue: 'false' },
-
-  // 调度与并行
-  { key: 'schedule-policy', group: '调度与并行', desc: '批调度策略：lpm 优先长前缀复用，dfsdp 追求负载均衡', type: 'enum', options: ['lpm', 'dfsdp', 'random'], defaultValue: 'lpm' },
-  { key: 'schedule-conservativeness', group: '调度与并行', desc: '调度保守度，越大越保守、越不易 OOM', type: 'number', defaultValue: '1.0' },
-  { key: 'enable-mixed-chunk', group: '调度与并行', desc: '预填充与解码混合批处理，提升利用率', type: 'boolean', defaultValue: 'false' },
-  { key: 'attention-backend', group: '调度与并行', desc: '注意力后端，flashinfer 通常最优', type: 'enum', options: ['flashinfer', 'triton', 'torch_native'], defaultValue: 'flashinfer' },
-
-  // 模型加载与兼容
-  { key: 'trust-remote-code', group: '模型加载与兼容', desc: '允许执行模型仓库里的自定义代码', type: 'boolean', defaultValue: 'true' },
-  { key: 'json-model-override-args', group: '模型加载与兼容', desc: '覆盖模型配置项，JSON 对象写法', type: 'json', placeholder: '{"rope_scaling":{"factor":2.0}}' },
-]
-
-/** 取当前框架的常用参数目录（KTransformer 走 ktOptions，不在此列） */
-export function getFrameworkParams(framework: string): FrameworkParamOption[] {
-  return framework === 'SGLang' ? SGLANG_COMMON_PARAMS : VLLM_COMMON_PARAMS
-}
-
-/** 参数名合法字符 */
-const PARAM_KEY_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/
-
-/** YAML 标量回读：去掉最外层引号 */
-function stripQuotes(raw: string): string {
-  const v = raw.trim()
-  if (v.length >= 2) {
-    const q = v[0]
-    if ((q === "'" || q === '"') && v[v.length - 1] === q) return v.slice(1, -1)
-  }
-  return v
-}
-
-/** 已有 YAML（模板回显 / 编辑回显）→ 参数行 */
-export function yamlToParamRows(yaml?: string): ConfigParamRow[] {
-  const rows: ConfigParamRow[] = []
-  for (const raw of (yaml ?? '').split(/\r?\n/)) {
-    const line = raw.trim()
-    if (!line || line.startsWith('#')) continue
-    const idx = line.indexOf(':')
-    if (idx <= 0) continue
-    rows.push({ id: Date.now() + rows.length, key: line.slice(0, idx).trim(), value: stripQuotes(line.slice(idx + 1)) })
-  }
-  return rows
-}
-
-/** 参数行 → YAML 字符串（保持行序，空参数名跳过） */
-export function paramRowsToYaml(rows: ConfigParamRow[]): string {
-  return rows
-    .filter((r) => r.key.trim())
-    .map((r) => `${r.key.trim()}: ${yamlScalar(r.key.trim(), r.value.trim())}`)
-    .join('\n')
-}
-
-export type ParamRowIssue = 'managed' | 'invalid' | 'duplicate' | 'emptyKey' | 'underscore' | null
-
-/** 参数行体检：受管参数直接拦截（会被 CR 覆盖，填了没意义） */
-export function paramRowIssueOf(row: ConfigParamRow, allRows: ConfigParamRow[]): ParamRowIssue {
-  const key = row.key.trim()
-  if (!key) return row.value.trim() ? 'emptyKey' : null
-  if (CR_MANAGED_ARGS[key]) return 'managed'
-  if (!PARAM_KEY_RE.test(key)) return 'invalid'
-  if (allRows.filter((r) => r.key.trim() === key).length > 1) return 'duplicate'
-  if (key.includes('_')) return 'underscore'
-  return null
-}
-
-/** 阻止提交的参数名（受管 / 非法 / 重复 / 空参数名） */
-export function blockedParamKeys(rows: ConfigParamRow[]): string[] {
-  return rows
-    .filter((r) => {
-      const issue = paramRowIssueOf(r, rows)
-      return issue === 'managed' || issue === 'invalid' || issue === 'duplicate' || issue === 'emptyKey'
-    })
-    .map((r) => r.key.trim() || '(空参数名)')
-}
-
 // ---------------------------------------------------------------- 官方模板
 
 export const OFFICIAL_TEMPLATES: DeployTemplate[] = [
@@ -584,11 +402,10 @@ export const OFFICIAL_TEMPLATES: DeployTemplate[] = [
     source: 'official',
     creator: '平台管理员',
     updatedAt: '2026-12-18 10:20',
-    runtimeMode: '平台托管',
+    runtimeMode: '分布式部署',
     framework: 'vLLM',
-    recommendedSpec: '单机 2 卡（H100 建议）',
     shmPercent: '25',
-    deployMode: '分布式并行',
+    deployMode: '自定义并行',
     parallel: { tp: '2', pp: '1', dp: '1', ep: false },
     configYaml: [
       'max-model-len: 16384',
@@ -603,7 +420,6 @@ export const OFFICIAL_TEMPLATES: DeployTemplate[] = [
     ],
     headEnvs: [],
     elasticMode: '常规模式',
-    tags: ['生产', 'TP 并行'],
   },
   {
     id: 'tpl-sglang-dist',
@@ -612,11 +428,10 @@ export const OFFICIAL_TEMPLATES: DeployTemplate[] = [
     source: 'official',
     creator: '平台管理员',
     updatedAt: '2026-12-16 15:02',
-    runtimeMode: '平台托管',
+    runtimeMode: '分布式部署',
     framework: 'SGLang',
-    recommendedSpec: '单机 8 卡 × 多副本',
     shmPercent: '50',
-    deployMode: '分布式并行',
+    deployMode: '自定义并行',
     parallel: { tp: '8', pp: '1', dp: '2', ep: true },
     configYaml: [
       'context-length: 32768',
@@ -630,59 +445,55 @@ export const OFFICIAL_TEMPLATES: DeployTemplate[] = [
     ],
     headEnvs: [],
     elasticMode: 'Serverless 模式',
-    tags: ['多机', 'MoE'],
   },
   {
     id: 'tpl-kt-hybrid',
     name: 'KTransformer CPU Offload',
-    description: '大模型 CPU / GPU 混合推理，结构化参数走 ktOptions，仅支持常规模式固定副本。',
+    description: '大模型 CPU / GPU 混合推理，支持配置文件自定义参数，仅支持常规模式固定副本。',
     source: 'official',
     creator: '平台管理员',
     updatedAt: '2026-12-12 09:41',
-    runtimeMode: '平台托管',
+    runtimeMode: '分布式部署',
     framework: 'KTransformer',
-    recommendedSpec: '单机 1 卡 + 大内存（≥ 200Gi）',
     shmPercent: '30',
-    deployMode: '简易模式',
-    ktOptions: {
-      method: 'AMXINT4',
-      attentionBackend: 'flashinfer',
-      cpuinfer: '/opt/kt-models/cpuinfer.so',
-      cpuInferMode: 'manual',
-      threadpoolCount: '32',
-      threadPoolMode: 'manual',
-      gpuExperts: '8',
-      gpuPrefillTokenThreshold: '2048',
-      enableDynamicExpertUpdate: true,
-    },
+    deployMode: '默认并行',
+    configYaml: ['max-model-len: 16384', 'method: AMXINT4', 'attention-backend: flashinfer'].join('\n'),
     workerEnvs: [{ key: 'OMP_NUM_THREADS', value: '32' }],
     headEnvs: [],
     elasticMode: '常规模式',
-    tags: ['CPU Offload'],
   },
   {
     id: 'tpl-vllm-native',
-    name: 'vLLM 原生命令（Deployment）',
-    description: '不经 Ray，直接把原生启动命令写进 Deployment 容器；单机单副本，适合客户已有启动参数的迁移。',
+    name: 'vLLM 简易部署（Deployment）',
+    description:
+      '不经 Ray，启动脚本通过 ConfigMap 挂载进容器直接执行；环境变量直接在脚本中 export，单机单副本。',
     source: 'official',
     creator: '平台管理员',
     updatedAt: '2026-12-20 11:05',
-    runtimeMode: '原生部署',
+    runtimeMode: '简易部署',
     framework: 'vLLM',
-    recommendedSpec: '单机 1 ~ 2 卡（TP 不超过卡数）',
     shmPercent: '25',
     startupCommand: [
+      '#!/usr/bin/env bash',
+      'set -Eeuo pipefail',
+      '',
+      '# 环境变量直接写在脚本里（等同 docker run -e）',
+      'export VLLM_ATTENTION_BACKEND=FLASHINFER',
+      'export NCCL_DEBUG=WARN',
+      '',
       'vllm serve $MODEL_PATH \\',
       '  --served-model-name $SERVED_MODEL_NAME \\',
+      '  --host 0.0.0.0 \\',
+      '  --port 8000 \\',
+      '  --tensor-parallel-size 1 \\',
+      '  --dtype auto \\',
       '  --max-model-len 16384 \\',
       '  --gpu-memory-utilization 0.9 \\',
+      '  --max-num-seqs 256 \\',
+      '  --enable-chunked-prefill \\',
+      '  --enable-prefix-caching \\',
       '  --trust-remote-code',
     ].join('\n'),
-    nativeEnvs: [
-      { key: 'VLLM_ATTENTION_BACKEND', value: 'FLASHINFER' },
-      { key: 'NCCL_DEBUG', value: 'WARN' },
-    ],
     elasticMode: '常规模式',
-    tags: ['原生', 'Deployment'],
   },
 ]
