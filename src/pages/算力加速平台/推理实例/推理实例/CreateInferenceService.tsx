@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import type { ReactNode } from 'react'
-import { ArrowLeft, ArrowUp, Check, ChevronDown, ChevronUp, CircleX, Copy, Info, Maximize2, Minimize2, Minus, Plus, Trash2, TriangleAlert, X } from 'lucide-react'
+import { ArrowLeft, ArrowUp, Check, ChevronDown, ChevronUp, CircleX, Copy, Info, Maximize2, Minimize2, Minus, Plus, Trash2, TriangleAlert } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { DeferredLabel, InfoDot, MetricModeLabel } from './_shared'
 import { NewTag } from './feature-tags'
@@ -144,6 +144,7 @@ function cardsOfCount(count?: string): number {
  * 单机多卡时 TP / PP / EP 都由脚本自己传，平台只负责提示卡数上限。
  */
 function buildNativeCmdTemplate(framework: string, cards: number): string {
+  if (framework === '其他') return ''
   const base = NATIVE_CMD_TEMPLATES[framework] ?? NATIVE_CMD_TEMPLATES.vLLM
   if (framework === 'KTransformer') return base
   if (framework === 'SGLang') return base.replace(/--tp-size \d+/, `--tp-size ${cards}`)
@@ -848,14 +849,13 @@ export function CreateInferenceService({
         : prefillSpecIdx >= 0
           ? prefillSpecIdx
           : null
-  // 简易部署：启动脚本默认留空，由用户直接把现成命令粘贴进来；示例放右上角按需查看
+  // 简易部署：左侧由用户编辑实际执行的启动脚本，右侧只读展示系统按上方参数生成的参考命令（「其他」框架无参考命令）
   const [startupCommand, setStartupCommand] = useState(seed?.startupCommand ?? tpl?.startupCommand ?? '')
   const [cmdExpanded, setCmdExpanded] = useState(false)
   const [cmdError, setCmdError] = useState(false)
-  // 启动脚本示例气泡：点击右上角查看，可复制或一键填入编辑区
-  const [cmdExampleOpen, setCmdExampleOpen] = useState(false)
+  const [cmdRefOpen, setCmdRefOpen] = useState(true)
   const [cmdCopied, setCmdCopied] = useState(false)
-  const cmdExampleRef = useRef<HTMLDivElement>(null)
+  const [cmdFilled, setCmdFilled] = useState(false)
   // 启动脚本编辑区：行号槽跟随内容同步滚动
   const cmdGutterRef = useRef<HTMLDivElement>(null)
   const [modelSource, setModelSource] = useState<'official' | 'private'>('official')
@@ -996,31 +996,8 @@ export function CreateInferenceService({
   const tpExceedsSpec = Boolean(isNative && cmdTp !== null && cmdTp > specCards)
   const cmdLineCount = Math.max(1, startupCommand.split('\n').length)
   const scriptCheck = useMemo(() => inspectNativeScript(startupCommand), [startupCommand])
-  // 右上角「脚本示例」：按当前框架与规格卡数实时生成，不写入编辑区
+  // 右侧「参考命令」：按当前框架与规格卡数实时生成，仅作参考、不直接执行（「其他」框架为空）
   const cmdExample = useMemo(() => buildNativeCmdTemplate(framework, specCards), [framework, specCards])
-
-  // 示例气泡：点击外部或按 Esc 关闭
-  useEffect(() => {
-    if (!cmdExampleOpen) return
-    const onDown = (e: MouseEvent) => {
-      if (cmdExampleRef.current && !cmdExampleRef.current.contains(e.target as Node)) {
-        setCmdExampleOpen(false)
-        setCmdCopied(false)
-      }
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setCmdExampleOpen(false)
-        setCmdCopied(false)
-      }
-    }
-    document.addEventListener('mousedown', onDown)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('mousedown', onDown)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [cmdExampleOpen])
   const metricList = selectedModel ? GPU_METRICS[selectedModel] ?? [] : []
 
   // 行级架构：未手动切换时取规格自带架构
@@ -1398,6 +1375,8 @@ export function CreateInferenceService({
 
   // KTransformer 暂不支持 Serve 自带的请求驱动弹性与指标驱动弹性
   const ktLimited = framework === 'KTransformer'
+  // 简易部署专属：自定义框架（「其他」），纯手写启动命令并仅使用私有镜像
+  const isOtherFramework = framework === '其他'
   const metricOf = (key: string) => metricList.find((m) => m.key === key)
   // 条件行: 未选指标时默认第一项, 未填阈值时用该指标推荐值
   const condRows = conds.map((c) => {
@@ -1550,7 +1529,12 @@ export function CreateInferenceService({
                   type="button"
                   disabled={mode === 'edit'}
                   title={mode === 'edit' ? '部署模式创建后不可修改' : undefined}
-                  onClick={() => setRuntimeMode(m.key)}
+                  onClick={() => {
+                    setRuntimeMode(m.key)
+                    if (m.key === 'managed' && framework === '其他') {
+                      setFramework('vLLM')
+                    }
+                  }}
                   className={cn(
                     'w-[280px] text-left rounded-[4px] border px-4 py-3 transition-colors',
                     runtimeMode === m.key
@@ -1603,6 +1587,7 @@ export function CreateInferenceService({
                 一般情况推荐选择 vLLM 或{' '}
                 <DeferredLabel label="SGLang" className="align-baseline text-[12px]" />
                 ，如果需要 CPU offload 能力请选择 KTransformer
+                {isNative ? '；若使用自定义框架可选择「其他」并自行输入启动脚本' : ''}
               </span>
             }
           >
@@ -1611,16 +1596,30 @@ export function CreateInferenceService({
               value={framework}
               disabled={mode === 'edit'}
               title={mode === 'edit' ? '推理框架创建后不可修改' : undefined}
-              options={[
-                { value: 'vLLM', label: 'vLLM' },
-                { value: 'SGLang', label: <DeferredLabel label="SGLang" /> },
-                { value: 'KTransformer', label: 'KTransformer' },
-              ]}
+              options={
+                isNative
+                  ? [
+                      { value: 'vLLM', label: 'vLLM' },
+                      { value: 'SGLang', label: <DeferredLabel label="SGLang" /> },
+                      { value: 'KTransformer', label: 'KTransformer' },
+                      { value: '其他', label: '其他' },
+                    ]
+                  : [
+                      { value: 'vLLM', label: 'vLLM' },
+                      { value: 'SGLang', label: <DeferredLabel label="SGLang" /> },
+                      { value: 'KTransformer', label: 'KTransformer' },
+                    ]
+              }
               onChange={(v) => {
                 setFramework(v)
                 if (v === 'KTransformer') {
                   setElastic('resident')
                   setDeployMode('simple')
+                }
+                if (v === '其他') {
+                  setImageSource('private')
+                  setImageError(null)
+                  setImageAutoHint(null)
                 }
               }}
             />
@@ -2143,24 +2142,34 @@ export function CreateInferenceService({
                 {[
                   { key: 'official' as const, label: '官方镜像' },
                   { key: 'private' as const, label: '私有镜像' },
-                ].map((opt) => (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    onClick={() => {
-                      setImageSource(opt.key)
-                      setImageError(null)
-                      setImageAutoHint(null)
-                    }}
-                    className={cn(
-                      'flex items-center gap-1.5',
-                      imageSource === opt.key ? 'text-[#1668ff]' : 'text-[#1f2329]',
-                    )}
-                  >
-                    <Radio checked={imageSource === opt.key} />
-                    {opt.label}
-                  </button>
-                ))}
+                ].map((opt) => {
+                  const disabled = opt.key === 'official' && isOtherFramework
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      disabled={disabled}
+                      title={disabled ? '推理框架为「其他」时请使用私有镜像' : undefined}
+                      onClick={() => {
+                        if (disabled) return
+                        setImageSource(opt.key)
+                        setImageError(null)
+                        setImageAutoHint(null)
+                      }}
+                      className={cn(
+                        'flex items-center gap-1.5',
+                        disabled
+                          ? 'cursor-not-allowed text-[#a8adb7] opacity-55'
+                          : imageSource === opt.key
+                            ? 'text-[#1668ff]'
+                            : 'text-[#1f2329]',
+                      )}
+                    >
+                      <Radio checked={imageSource === opt.key} />
+                      {opt.label}
+                    </button>
+                  )
+                })}
               </div>
 
               {/* 镜像版本下拉：官方无适配时置灰，不降级为任意镜像；元信息内嵌在选项里 */}
@@ -2262,144 +2271,145 @@ export function CreateInferenceService({
                     <span className="block">
                       {ktLimited ? (
                         <>
-                          内置变量：<code className="font-mono text-[#4e5969]">$GPU_MODEL_PATH</code> 为 GPU 模型文件挂载目录，
-                          <code className="font-mono text-[#4e5969]">$CPU_MODEL_PATH</code> 为 CPU 模型文件挂载目录，
-                          <code className="font-mono text-[#4e5969]">$SERVED_MODEL_NAME</code> 为上方填写的实例模型名称，均由平台自动注入。
+                          内置变量：
+                          <code className="rounded-[3px] bg-[#f2f3f5] px-1 py-0.5 font-mono text-[#4e5969]">$GPU_MODEL_PATH</code> 为 GPU 模型文件挂载目录，
+                          <code className="rounded-[3px] bg-[#f2f3f5] px-1 py-0.5 font-mono text-[#4e5969]">$CPU_MODEL_PATH</code> 为 CPU 模型文件挂载目录，
+                          <code className="rounded-[3px] bg-[#f2f3f5] px-1 py-0.5 font-mono text-[#4e5969]">$SERVED_MODEL_NAME</code> 为上方填写的实例模型名称，均由平台自动注入。
                         </>
                       ) : (
                         <>
-                          内置变量：<code className="font-mono text-[#4e5969]">$MODEL_PATH</code> 为上方所选模型在容器内的挂载目录，
-                          <code className="font-mono text-[#4e5969]">$SERVED_MODEL_NAME</code> 为上方填写的实例模型名称，二者均由平台自动注入。
+                          内置变量：
+                          <code className="rounded-[3px] bg-[#f2f3f5] px-1 py-0.5 font-mono text-[#4e5969]">$MODEL_PATH</code> 为上方所选模型在容器内的挂载目录，
+                          <code className="rounded-[3px] bg-[#f2f3f5] px-1 py-0.5 font-mono text-[#4e5969]">$SERVED_MODEL_NAME</code> 为上方填写的实例模型名称，二者均由平台自动注入。
                         </>
                       )}
                     </span>
-                    <span className="mt-0.5 block">
+                    <span className="mt-1 block">
                       单机多卡请直接在脚本中传参（如{' '}
-                      <code className="font-mono text-[#4e5969]">--tensor-parallel-size</code>），并确保并行数不超过上方所选规格的卡数。
+                      <code className="rounded-[3px] bg-[#f2f3f5] px-1 py-0.5 font-mono text-[#4e5969]">--tensor-parallel-size</code>），并确保并行数不超过上方所选规格的卡数。
                     </span>
                   </>
                 )
               }
             >
               <div className="w-full">
-                <div className="mb-1 flex items-center justify-end gap-1.5">
-                  <div ref={cmdExampleRef} className="relative inline-flex">
-                    <button
-                      type="button"
-                      onClick={() => setCmdExampleOpen((v) => !v)}
-                      title="查看启动脚本示例"
-                      aria-label="查看启动脚本示例"
-                      className={cn(
-                        'flex h-6 items-center gap-1 rounded-[3px] border px-1.5 text-[12px] transition-colors',
-                        cmdExampleOpen
-                          ? 'border-[#1668ff] bg-[#f2f7ff] text-[#1668ff]'
-                          : 'border-transparent text-[#4e5969] hover:border-[#1668ff] hover:text-[#1668ff]',
-                      )}
-                    >
-                      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                        <path
-                          d="M8 4.2C7.05 3.45 5.95 3 4.7 3H2.4a.6.6 0 0 0-.6.6v8.2c0 .33.27.6.6.6h2.3c1.25 0 2.35.45 3.3 1.2m0-9.4c.95-.75 2.05-1.2 3.3-1.2h2.3a.6.6 0 0 1 .6.6v8.2a.6.6 0 0 1-.6.6h-2.3c-1.25 0-2.35.45-3.3 1.2m0-9.4v9.4"
-                          stroke="currentColor"
-                          strokeWidth="1.2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                      脚本示例
-                    </button>
-                    {cmdExampleOpen && (
-                      <div className="absolute right-0 top-full z-30 mt-1.5 w-[560px] rounded-[6px] border border-[#ebeef5] bg-white p-4 shadow-[0_6px_20px_rgba(0,0,0,0.12)]">
-                        <div className="flex items-center justify-between gap-3">
-                          <span className="text-[14px] font-medium text-[#1f2329]">
-                            启动脚本示例（{framework}）
-                          </span>
-                          <div className="flex items-center gap-2.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                void navigator.clipboard?.writeText(cmdExample)
-                                setCmdCopied(true)
-                                window.setTimeout(() => setCmdCopied(false), 1500)
-                              }}
-                              className="flex items-center gap-1 text-[12px] text-[#1668ff] hover:underline"
-                            >
-                              {cmdCopied ? <Check size={11} /> : <Copy size={11} />}
-                              {cmdCopied ? '已复制' : '复制'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setStartupCommand(cmdExample)
-                                setCmdError(false)
-                                setCmdExampleOpen(false)
-                                setCmdCopied(false)
-                              }}
-                              className="text-[12px] text-[#1668ff] hover:underline"
-                            >
-                              填入编辑区
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setCmdExampleOpen(false)
-                                setCmdCopied(false)
-                              }}
-                              aria-label="关闭"
-                              className="flex h-5 w-5 items-center justify-center rounded-[3px] text-[#8f959e] hover:bg-[#f2f3f5] hover:text-[#4e5969]"
-                            >
-                              <X size={12} />
-                            </button>
-                          </div>
-                        </div>
-                        <p className="mt-1 text-[12px] leading-5 text-[#8f959e]">
-                          按当前框架（{framework}）与算力规格（{specCards} 卡）生成，可直接复制粘贴到下方输入框，环境变量以 export 写在脚本内。
-                        </p>
-                        <pre className="mt-2.5 max-h-[360px] overflow-auto rounded-[4px] bg-[#f5f6f7] px-3.5 py-2.5 font-mono text-[12px] leading-5 text-[#4e5969]">
-                          {cmdExample}
-                        </pre>
-                      </div>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setCmdExpanded(!cmdExpanded)}
-                    title={cmdExpanded ? '收起编辑区' : '展开编辑区'}
-                    className="flex h-5 w-5 items-center justify-center rounded-[4px] text-[#4e5969] hover:bg-[#f2f3f5] hover:text-[#1668ff]"
-                  >
-                    {cmdExpanded ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
-                  </button>
-                </div>
                 <div
                   className={cn(
-                    'flex w-full overflow-hidden rounded-[4px] border bg-white font-mono text-[12px] leading-6',
-                    cmdError ? 'border-[#f53f3f]' : 'border-[#ebeef5]',
-                    cmdExpanded ? 'h-[560px]' : 'h-[312px]',
+                    'grid w-full overflow-hidden rounded-[6px] border bg-white',
+                    cmdError ? 'border-[#f53f3f]' : 'border-[#e2e5ec]',
+                    !isOtherFramework && cmdRefOpen
+                      ? 'grid-cols-1 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] divide-y xl:divide-y-0 xl:divide-x divide-[#ebeef5]'
+                      : 'grid-cols-1',
                   )}
                 >
-                  <div
-                    ref={cmdGutterRef}
-                    className="w-10 shrink-0 select-none overflow-hidden border-r border-[#ebeef5] bg-[#f7f8fa] pb-6 pt-1.5 pr-2.5 text-right text-[#8f959e]"
-                  >
-                    {Array.from({ length: cmdLineCount }, (_, idx) => (
-                      <div key={idx}>{idx + 1}</div>
-                    ))}
+                  {/* 左侧：用户编辑区 */}
+                  <div className="min-w-0 flex flex-col">
+                    <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-[#ebeef5] bg-[#fafbfc] px-3">
+                      <span className="whitespace-nowrap text-[12px] font-medium text-[#1f2329]">
+                        编辑区
+                      </span>
+                      <div className="flex shrink-0 items-center gap-2">
+                        {!isOtherFramework && (
+                          <button
+                            type="button"
+                            onClick={() => setCmdRefOpen((v) => !v)}
+                            className="whitespace-nowrap text-[12px] text-[#1668ff] hover:underline"
+                          >
+                            {cmdRefOpen ? '收起参考命令' : '展开参考命令'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setCmdExpanded(!cmdExpanded)}
+                          title={cmdExpanded ? '收起高度' : '展开高度'}
+                          className="flex h-6 w-6 items-center justify-center rounded-[4px] text-[#646a73] hover:bg-[#eef0f4] hover:text-[#1668ff]"
+                        >
+                          {cmdExpanded ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+                        </button>
+                      </div>
+                    </div>
+                    <div
+                      className={cn(
+                        'flex w-full overflow-hidden bg-white font-mono text-[12px] leading-6',
+                        cmdExpanded ? 'h-[540px]' : 'h-[312px]',
+                      )}
+                    >
+                      <div
+                        ref={cmdGutterRef}
+                        className="w-10 shrink-0 select-none overflow-hidden border-r border-[#f0f1f3] bg-[#fafbfc] pb-6 pt-2 pr-2.5 text-right text-[#a8adb7]"
+                      >
+                        {Array.from({ length: cmdLineCount }, (_, idx) => (
+                          <div key={idx}>{idx + 1}</div>
+                        ))}
+                      </div>
+                      <div className="relative flex-1 overflow-hidden">
+                        <textarea
+                          value={startupCommand}
+                          onChange={(e) => {
+                            setStartupCommand(e.target.value)
+                            setCmdError(false)
+                          }}
+                          onScroll={(e) => {
+                            if (cmdGutterRef.current) cmdGutterRef.current.scrollTop = e.currentTarget.scrollTop
+                          }}
+                          wrap="off"
+                          spellCheck={false}
+                          placeholder={
+                            isOtherFramework
+                              ? '请直接输入或粘贴自定义服务启动脚本（支持 export 环境变量与完整 Bash 命令，需前台运行）'
+                              : '请直接复制粘贴启动脚本（支持 export 环境变量与完整 Bash 命令，也可参考右侧命令）'
+                          }
+                          className="h-full w-full resize-none overflow-auto whitespace-pre bg-transparent px-3 py-2 font-mono text-[12px] leading-6 text-[#1f2329] outline-none placeholder:text-[#b5bcc7]"
+                        />
+                      </div>
+                    </div>
                   </div>
-                  <div className="relative flex-1 overflow-hidden">
-                    <textarea
-                      value={startupCommand}
-                      onChange={(e) => {
-                        setStartupCommand(e.target.value)
-                        setCmdError(false)
-                      }}
-                      onScroll={(e) => {
-                        if (cmdGutterRef.current) cmdGutterRef.current.scrollTop = e.currentTarget.scrollTop
-                      }}
-                      wrap="off"
-                      spellCheck={false}
-                      placeholder="请直接复制粘贴启动脚本（支持 export 环境变量与完整 Bash 命令，可点击右上角查看示例）"
-                      className="h-full w-full resize-none overflow-auto whitespace-pre bg-transparent px-2.5 py-1.5 font-mono text-[12px] leading-6 text-[#4e5969] outline-none placeholder:text-[#a8adb7]"
-                    />
-                  </div>
+
+                  {/* 右侧：系统按上方参数生成的内置参考命令（「其他」框架无参考命令） */}
+                  {!isOtherFramework && cmdRefOpen && (
+                    <div className="min-w-0 flex flex-col bg-[#f7f8fa]">
+                      <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-[#ebeef5] bg-[#f4f5f7] px-3">
+                        <span className="whitespace-nowrap text-[12px] font-medium text-[#4e5969]">
+                          参考命令
+                        </span>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(cmdExample)
+                              setCmdCopied(true)
+                              window.setTimeout(() => setCmdCopied(false), 1500)
+                            }}
+                            className="inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-[4px] px-2 text-[12px] text-[#4e5969] transition-colors hover:bg-[#e8ebf0] hover:text-[#1f2329]"
+                          >
+                            {cmdCopied ? <Check size={11} className="text-[#00b42a]" /> : <Copy size={11} />}
+                            {cmdCopied ? '已复制' : '复制'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setStartupCommand(cmdExample)
+                              setCmdError(false)
+                              setCmdFilled(true)
+                              window.setTimeout(() => setCmdFilled(false), 1500)
+                            }}
+                            className="inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-[4px] bg-[#eef4ff] px-2.5 text-[12px] font-medium text-[#1668ff] transition-colors hover:bg-[#dfeaff]"
+                          >
+                            {cmdFilled && <Check size={11} />}
+                            {cmdFilled ? '已填入' : '填入左侧'}
+                          </button>
+                        </div>
+                      </div>
+                      <pre
+                        className={cn(
+                          'w-full overflow-auto whitespace-pre bg-[#f7f8fa] px-3 py-2 font-mono text-[12px] leading-6 text-[#4e5969]',
+                          cmdExpanded ? 'h-[540px]' : 'h-[312px]',
+                        )}
+                      >
+                        {cmdExample}
+                      </pre>
+                    </div>
+                  )}
                 </div>
                 {(tpExceedsSpec || scriptCheck.hasBackground || scriptCheck.overridesModelPath) && (
                   <div className="mt-1.5 space-y-1">
