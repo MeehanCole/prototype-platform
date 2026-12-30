@@ -21,6 +21,7 @@ import { DeferredLabel, InfoDot, MetricModeLabel, StatusBadge } from './_shared'
 import { cn } from '@/lib/utils'
 
 import type { ElasticDetail } from './index'
+import type { KtOffloadConfig } from './CreateInferenceService'
 import type { SelectedImage } from '@/pages/算力加速平台/基础资源/镜像管理/catalog'
 
 export interface DetailService {
@@ -57,6 +58,13 @@ export interface DetailService {
   /** 高级配置: 环境变量 */
   headEnvs?: { key: string; value: string }[]
   workerEnvs?: { key: string; value: string }[]
+  /** 分布式部署：KTransformer 显存卸载配置 */
+  ktOffload?: KtOffloadConfig
+  /** KTransformer：量化类型 */
+  ktQuantType?: string
+  /** KTransformer：GPU / CPU 模型文件 */
+  gpuModel?: string
+  cpuModel?: string
   /** 创建时套用的部署模板名 */
   templateName?: string
   /** 弹性模式: 常规模式 / Serverless 模式 */
@@ -415,7 +423,7 @@ function ResourceMonitor({ framework, isNative }: { framework: string; isNative?
 }
 
 /** 概要信息单元格 */
-function Cell({ label, value, link }: { label: string; value?: string; link?: boolean }) {
+function Cell({ label, value, link }: { label: string; value?: ReactNode; link?: boolean }) {
   return (
     <div className="flex min-w-0 gap-2">
       <span className="shrink-0 text-[#8f959e]">{label}:</span>
@@ -523,7 +531,10 @@ export function ServiceDetail({
             <div className="flex-1 min-w-0 space-y-2.5">
               <Cell label="实例ID" value={svc.servingId} />
               <Cell label="部署场景" value={svc.scene} />
-              <Cell label="推理框架" value={svc.framework} />
+              <Cell
+                label="推理框架"
+                value={svc.framework === 'SGLang' ? <DeferredLabel label="SGLang" /> : svc.framework}
+              />
             </div>
             <div className="flex-1 min-w-0 space-y-2.5">
               {isNative ? (
@@ -602,8 +613,18 @@ export function ServiceDetail({
         ) : (
           <div className="pt-2">
             <Section title="模型信息">
-              <Row label="模型名称">{svc.modelName}</Row>
-              <Row label="模型分支">{svc.modelBranch}</Row>
+              {svc.framework === 'KTransformer' ? (
+                <>
+                  <Row label="量化类型">{svc.ktQuantType ?? 'AMX INT4'}</Row>
+                  <Row label="GPU模型文件">{svc.gpuModel ?? svc.modelName}</Row>
+                  <Row label="CPU模型文件">{svc.cpuModel ?? '-'}</Row>
+                </>
+              ) : (
+                <>
+                  <Row label="模型名称">{svc.modelName}</Row>
+                  <Row label="模型分支">{svc.modelBranch}</Row>
+                </>
+              )}
               <Row label="实例模型名称">{svc.modelName}</Row>
               <Row label="实例模型版本">{svc.modelVersion}</Row>
               <Row label="实例模型上下文长度">-</Row>
@@ -662,6 +683,25 @@ export function ServiceDetail({
               ) : (
                 <Row label="TP并行">{svc.tensorParallel}</Row>
               )}
+              {svc.framework === 'KTransformer' && (
+                <Row label="显存卸载">
+                  <div className="leading-7">
+                    <div>
+                      CPU推理专家线程数:{' '}
+                      {svc.ktOffload?.cpuThreadsMode === 'custom'
+                        ? svc.ktOffload.cpuThreads || '-'
+                        : '系统默认'}
+                    </div>
+                    <div>
+                      线程池数量:{' '}
+                      {svc.ktOffload?.threadPoolMode === 'custom'
+                        ? svc.ktOffload.threadPool || '-'
+                        : '系统默认'}
+                    </div>
+                    <div>GPU常驻专家数: {svc.ktOffload?.gpuExperts ?? '5'}</div>
+                  </div>
+                </Row>
+              )}
             </Section>
             )}
 
@@ -700,24 +740,35 @@ export function ServiceDetail({
                 {(svc.headEnvs?.length || svc.workerEnvs?.length) ? (
                   <Row label="环境变量">
                     <div className="space-y-1 py-0.5">
-                      {[
-                        { title: 'Head 环境变量', rows: svc.headEnvs ?? [] },
-                        { title: 'Worker 环境变量', rows: svc.workerEnvs ?? [] },
-                      ]
-                        .filter((g) => g.rows.length > 0)
-                        .map((g) => (
-                          <div key={g.title}>
-                            <div className="text-[11px] text-[#8f959e]">{g.title}</div>
-                            {g.rows.map((r) => (
-                              <div key={`${g.title}-${r.key}`} className="flex gap-2">
-                                <code className="rounded-[2px] bg-[#f7f8fa] px-1.5 font-mono text-[11px] text-[#1f2329]">
-                                  {r.key}
-                                </code>
-                                <span className="text-[11px] text-[#4e5969]">= {r.value}</span>
-                              </div>
-                            ))}
+                      {svc.framework === 'KTransformer' ? (
+                        (svc.workerEnvs ?? []).map((r) => (
+                          <div key={r.key} className="flex gap-2">
+                            <code className="rounded-[2px] bg-[#f7f8fa] px-1.5 font-mono text-[11px] text-[#1f2329]">
+                              {r.key}
+                            </code>
+                            <span className="text-[11px] text-[#4e5969]">= {r.value}</span>
                           </div>
-                        ))}
+                        ))
+                      ) : (
+                        [
+                          { title: 'Head 环境变量', rows: svc.headEnvs ?? [] },
+                          { title: 'Worker 环境变量', rows: svc.workerEnvs ?? [] },
+                        ]
+                          .filter((g) => g.rows.length > 0)
+                          .map((g) => (
+                            <div key={g.title}>
+                              <div className="text-[11px] text-[#8f959e]">{g.title}</div>
+                              {g.rows.map((r) => (
+                                <div key={`${g.title}-${r.key}`} className="flex gap-2">
+                                  <code className="rounded-[2px] bg-[#f7f8fa] px-1.5 font-mono text-[11px] text-[#1f2329]">
+                                    {r.key}
+                                  </code>
+                                  <span className="text-[11px] text-[#4e5969]">= {r.value}</span>
+                                </div>
+                              ))}
+                            </div>
+                          ))
+                      )}
                     </div>
                   </Row>
                 ) : null}

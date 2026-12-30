@@ -9,7 +9,7 @@ import { Building2, Check, CirclePlay, CirclePlus, CircleStop, Copy, Cpu, Link2,
 import { useSearchParams } from 'react-router-dom'
 import { AppShell, DeferredLabel, MetricModeLabel, StatusBadge } from './_shared'
 import { DocPanel, DocProvider, FEATURES, NewTag } from './feature-tags'
-import { CreateInferenceService, NATIVE_CMD_TEMPLATES } from './CreateInferenceService'
+import { CreateInferenceService, NATIVE_CMD_TEMPLATES, type KtOffloadConfig } from './CreateInferenceService'
 import { TemplatePreviewModal } from './ConfigImportModal'
 import { OFFICIAL_TEMPLATES, type DeployTemplate } from './config-import'
 import { CreateExternalService } from './CreateExternalService'
@@ -67,6 +67,13 @@ interface InferenceService {
   /** 分布式部署：Head / Worker 环境变量 */
   headEnvs?: { key: string; value: string }[]
   workerEnvs?: { key: string; value: string }[]
+  /** 分布式部署：KTransformer 显存卸载配置 */
+  ktOffload?: KtOffloadConfig
+  /** KTransformer：量化类型 */
+  ktQuantType?: string
+  /** KTransformer：GPU / CPU 模型文件 */
+  gpuModel?: string
+  cpuModel?: string
   /** 创建时套用的部署模板名（仅作回显） */
   templateName?: string
   model: string
@@ -178,8 +185,11 @@ const SERVICES: InferenceService[] = [
     framework: 'KTransformer',
     image: defaultImageOf('KTransformer'),
     configYaml: ['max-model-len: 16384', 'method: AMXINT4', 'attention-backend: flashinfer'].join('\n'),
-    headEnvs: [{ key: 'VLLM_USE_V1', value: '1' }],
     workerEnvs: [{ key: 'KT_LOG_LEVEL', value: 'INFO' }],
+    ktOffload: { cpuThreadsMode: 'auto', threadPoolMode: 'auto', gpuExperts: '5' },
+    ktQuantType: 'AMX INT4',
+    gpuModel: 'Qwen3.5-35B-A3B',
+    cpuModel: 'Qwen3.5-35B-A3B-AMX-INT4',
     templateName: 'KTransformer MoE 混合推理',
     pool: 'nv-h100-gpu（nv-zhanghu-ces...',
     deployMode: '默认并行',
@@ -313,7 +323,15 @@ function fieldsOf(s: InferenceService): Field[] {
     },
     { label: '模型', value: <ModelValue value={s.model} /> },
     { label: '模型分支', value: s.modelBranch },
-    { label: '推理框架', value: s.framework },
+    {
+      label: '推理框架',
+      value:
+        s.framework === 'SGLang' ? (
+          <DeferredLabel label="SGLang" className="text-[12px] leading-5" />
+        ) : (
+          s.framework
+        ),
+    },
     { label: '资源池', value: s.pool },
     { label: '部署模式', value: s.runtimeMode ?? '分布式部署', info: true },
     { label: '模型并行', value: s.tensorParallel },
@@ -402,11 +420,18 @@ function toDetail(svc: InferenceService, elasticOverride?: ElasticDetail): Detai
       ? undefined
       : (svc.configYaml ??
         'max-model-len: 16384\nserved-model-name: ' + svc.model.replace(/^官方\s*/, '')),
-    headEnvs: isNative ? undefined : (svc.headEnvs ?? [{ key: 'VLLM_USE_V1', value: '1' }]),
+    headEnvs:
+      isNative || svc.framework === 'KTransformer'
+        ? undefined
+        : (svc.headEnvs ?? [{ key: 'VLLM_USE_V1', value: '1' }]),
     workerEnvs: isNative
       ? undefined
       : (svc.workerEnvs ??
         (svc.deployMode === '自定义并行' || svc.deployMode === '分布式并行' ? [{ key: 'NCCL_DEBUG', value: 'INFO' }] : [])),
+    ktOffload: isNative ? undefined : svc.ktOffload,
+    ktQuantType: svc.ktQuantType,
+    gpuModel: svc.gpuModel,
+    cpuModel: svc.cpuModel,
     templateName: svc.templateName,
     elasticMode: '常规模式',
     modelReplicas: svc.modelReplicas,
@@ -1024,6 +1049,10 @@ function PageBody() {
                 configYaml: p.configYaml,
                 headEnvs: p.headEnvs,
                 workerEnvs: p.workerEnvs,
+                ktOffload: p.ktOffload,
+                ktQuantType: p.ktQuantType,
+                gpuModel: p.gpuModel,
+                cpuModel: p.cpuModel,
                 templateName: tplName,
                 model: p.model,
                 modelBranch: '-',
@@ -1120,8 +1149,12 @@ function PageBody() {
                       runtimeMode: p.runtimeMode,
                       startupCommand: p.startupCommand,
                       configYaml: p.configYaml,
-                            headEnvs: p.headEnvs,
+                      headEnvs: p.headEnvs,
                       workerEnvs: p.workerEnvs,
+                      ktOffload: p.ktOffload,
+                      ktQuantType: p.ktQuantType,
+                      gpuModel: p.gpuModel,
+                      cpuModel: p.cpuModel,
                       model: p.model,
                       framework: p.framework,
                       image: p.image,

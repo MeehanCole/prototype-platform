@@ -117,9 +117,10 @@ export const NATIVE_CMD_TEMPLATES: Record<string, string> = {
     '# 环境变量直接写在脚本里（等同 docker run -e）',
     '# export OMP_NUM_THREADS=32',
     '',
-    '# $MODEL_PATH / $SERVED_MODEL_NAME 由平台注入',
+    '# $GPU_MODEL_PATH / $CPU_MODEL_PATH / $SERVED_MODEL_NAME 由平台注入',
     'ktransformers \\',
-    '  --model_path $MODEL_PATH \\',
+    '  --model_path $GPU_MODEL_PATH \\',
+    '  --gguf_path $CPU_MODEL_PATH \\',
     '  --model_name $SERVED_MODEL_NAME \\',
     '  --host 0.0.0.0 \\',
     '  --port 8000 \\',
@@ -160,6 +161,29 @@ function extractCommandTp(cmd: string): number | null {
  * - hasBackground：放到后台跑（`&` / `nohup`），容器主进程立刻退出会被反复重启
  * - overridesModelPath：脚本自己改写 MODEL_PATH，会覆盖平台挂载的模型目录
  */
+const KT_QUANT_TYPES = [
+  'AMX INT4',
+  'AMX INT8',
+  'BF16',
+  'FP8',
+  'FP8 PERCHANNEL',
+  'LLAMAFILE（GGUF）',
+  'RAW INT4',
+]
+
+const KT_GPU_MODELS = [
+  { value: 'deepseek-r1-671b', label: 'DeepSeek-R1-671B' },
+  { value: 'qwen3-235b-a22b', label: 'Qwen3-235B-A22B' },
+  { value: 'qwen3.5-35b-a3b', label: 'Qwen3.5-35B-A3B' },
+]
+
+const KT_CPU_MODELS = [
+  { value: 'deepseek-r1-671b-amx-int4', label: 'DeepSeek-R1-671B-AMX-INT4' },
+  { value: 'qwen3-235b-a22b-amx-int4', label: 'Qwen3-235B-A22B-AMX-INT4' },
+  { value: 'qwen3.5-35b-a3b-amx-int4', label: 'Qwen3.5-35B-A3B-AMX-INT4' },
+  { value: 'deepseek-r1-671b-gguf', label: 'DeepSeek-R1-671B-GGUF' },
+]
+
 function inspectNativeScript(cmd: string): { hasBackground: boolean; overridesModelPath: boolean } {
   let hasBackground = false
   let overridesModelPath = false
@@ -167,7 +191,9 @@ function inspectNativeScript(cmd: string): { hasBackground: boolean; overridesMo
     const text = line.trim()
     if (!text || text.startsWith('#')) continue
     if (/^nohup\s/.test(text) || /(?:^|[^&])&\s*$/.test(text)) hasBackground = true
-    if (/^(?:export\s+)?MODEL_PATH\s*=/.test(text)) overridesModelPath = true
+    if (/^(?:export\s+)?(?:MODEL_PATH|GPU_MODEL_PATH|CPU_MODEL_PATH)\s*=/.test(text)) {
+      overridesModelPath = true
+    }
   }
   return { hasBackground, overridesModelPath }
 }
@@ -256,14 +282,16 @@ function Dropdown({
   onChange,
   width,
   disabled,
+  error,
   title,
   placeholder = '请选择',
 }: {
   value: string
-  options: { value: string; label: string }[]
+  options: { value: string; label: ReactNode }[]
   onChange: (v: string) => void
   width: string
   disabled?: boolean
+  error?: boolean
   title?: string
   placeholder?: string
 }) {
@@ -277,11 +305,11 @@ function Dropdown({
         title={title}
         onClick={() => setOpen((v) => !v)}
         className={cn(
-          'flex h-9 w-full items-center justify-between gap-2 rounded-[4px] border border-[#e2e5ec] bg-white px-3 text-left text-[13px] transition-colors',
+          'flex h-9 w-full items-center justify-between gap-2 rounded-[4px] border bg-white px-3 text-left text-[13px] transition-colors',
+          error ? 'border-[#f53f3f]' : open ? 'border-[#1668ff]' : 'border-[#e2e5ec]',
           disabled
             ? 'cursor-not-allowed bg-[#f7f8fa] text-[#8f959e]'
             : 'text-[#1f2329] hover:border-[#c2c8d5]',
-          open && 'border-[#1668ff]',
         )}
       >
         <span className={cn('truncate', !current && 'text-[#c9cdd4]')}>{current?.label ?? placeholder}</span>
@@ -606,6 +634,15 @@ const COL_W: Record<string, string> = {
   价格: 'w-auto',
 }
 
+/** KTransformer 分布式部署：GPU 显存卸载到 CPU 内存参数 */
+export interface KtOffloadConfig {
+  cpuThreadsMode: 'auto' | 'custom'
+  cpuThreads?: string
+  threadPoolMode: 'auto' | 'custom'
+  threadPool?: string
+  gpuExperts: string
+}
+
 /** 编辑态的初始数据（结构上与列表服务对象兼容） */
 export interface EditSeed {
   service: {
@@ -631,6 +668,14 @@ export interface EditSeed {
     /** 分布式部署：Worker / Head 环境变量 */
     workerEnvs?: { key: string; value: string }[]
     headEnvs?: { key: string; value: string }[]
+    /** 分布式部署：KTransformer 显存卸载配置 */
+    ktOffload?: KtOffloadConfig
+    /** KTransformer：量化类型 */
+    ktQuantType?: string
+    /** KTransformer：GPU模型文件 */
+    gpuModel?: string
+    /** KTransformer：CPU模型文件 */
+    cpuModel?: string
   }
   elastic?: {
     mode: '常规模式' | 'Serverless 模式' | '指标模式'
@@ -670,6 +715,14 @@ export interface ServicePayload {
   /** 分布式部署：Worker / Head 环境变量 */
   workerEnvs?: { key: string; value: string }[]
   headEnvs?: { key: string; value: string }[]
+  /** 分布式部署：KTransformer 显存卸载配置 */
+  ktOffload?: KtOffloadConfig
+  /** KTransformer：量化类型 */
+  ktQuantType?: string
+  /** KTransformer：GPU模型文件 */
+  gpuModel?: string
+  /** KTransformer：CPU模型文件 */
+  cpuModel?: string
   /** 本次创建使用的部署模板 */
   templateUrlId?: string
   /** 所选推理镜像 */
@@ -809,6 +862,24 @@ export function CreateInferenceService({
   const [model, setModel] = useState(
     seed?.model.includes('Qwen2.5') ? 'qwen2.5-0.5b' : seed?.model.includes('Qwen3.5') ? 'qwen3.5-35b-a3b' : '',
   )
+  // KTransformer 专属：量化类型 + GPU/CPU 双模型文件（分布式部署与简易部署均适用）
+  const [ktQuantType, setKtQuantType] = useState(seed?.ktQuantType ?? 'AMX INT4')
+  const [gpuModel, setGpuModel] = useState(() => {
+    if (seed?.gpuModel) {
+      const hit = KT_GPU_MODELS.find((m) => m.label === seed.gpuModel || m.value === seed.gpuModel)
+      return hit?.value ?? seed.gpuModel
+    }
+    return seed?.framework === 'KTransformer' ? 'qwen3.5-35b-a3b' : ''
+  })
+  const [cpuModel, setCpuModel] = useState(() => {
+    if (seed?.cpuModel) {
+      const hit = KT_CPU_MODELS.find((m) => m.label === seed.cpuModel || m.value === seed.cpuModel)
+      return hit?.value ?? seed.cpuModel
+    }
+    return seed?.framework === 'KTransformer' ? 'qwen3.5-35b-a3b-amx-int4' : ''
+  })
+  const [gpuModelError, setGpuModelError] = useState(false)
+  const [cpuModelError, setCpuModelError] = useState(false)
   const [desc, setDesc] = useState('')
   const [nameError, setNameError] = useState(false)
   const [specError, setSpecError] = useState(false)
@@ -845,7 +916,11 @@ export function CreateInferenceService({
   const [svcName, setSvcName] = useState(seed ? seed.model.replace(/^官方\s*/, '') : '')
   const [svcVer, setSvcVer] = useState(seed ? 'v2' : '')
   const [deployMode, setDeployMode] = useState<'simple' | 'dist'>(
-    seed?.deployMode === '自定义并行' || seed?.deployMode === '分布式并行' || tpl?.deployMode === '自定义并行' ? 'dist' : 'simple',
+    initialFramework === 'KTransformer'
+      ? 'simple'
+      : seed?.deployMode === '自定义并行' || seed?.deployMode === '分布式并行' || tpl?.deployMode === '自定义并行'
+        ? 'dist'
+        : 'simple',
   )
   const [tp, setTp] = useState(tpl?.parallel?.tp ?? '')
   const [pp, setPp] = useState(tpl?.parallel?.pp ?? '')
@@ -860,6 +935,19 @@ export function CreateInferenceService({
   const [workerEnvs, setWorkerEnvs] = useState<CfgEnvRow[]>(() =>
     toEnvRows(seed?.workerEnvs ?? tpl?.workerEnvs),
   )
+  // KTransformer 显存卸载配置（仅分布式部署 + KTransformer）
+  const [ktCpuThreadsMode, setKtCpuThreadsMode] = useState<'auto' | 'custom'>(
+    seed?.ktOffload?.cpuThreadsMode ?? 'auto',
+  )
+  const [ktCpuThreads, setKtCpuThreads] = useState(seed?.ktOffload?.cpuThreads ?? '')
+  const [ktCpuThreadsError, setKtCpuThreadsError] = useState(false)
+  const [ktThreadPoolMode, setKtThreadPoolMode] = useState<'auto' | 'custom'>(
+    seed?.ktOffload?.threadPoolMode ?? 'auto',
+  )
+  const [ktThreadPool, setKtThreadPool] = useState(seed?.ktOffload?.threadPool ?? '')
+  const [ktThreadPoolError, setKtThreadPoolError] = useState(false)
+  const [ktGpuExperts, setKtGpuExperts] = useState(seed?.ktOffload?.gpuExperts ?? '5')
+  const [ktGpuExpertsError, setKtGpuExpertsError] = useState(false)
   const [costDetailOpen, setCostDetailOpen] = useState(false)
   // 已套用的部署模板（顶部蓝色提示条）
   const [appliedTpl, setAppliedTpl] = useState<DeployTemplate | null>(tpl ?? null)
@@ -1028,12 +1116,19 @@ export function CreateInferenceService({
     setTplPickerOpen(false)
     setRuntimeMode(parseRuntimeMode(t.runtimeMode))
     setFramework(t.framework)
+    if (t.framework === 'KTransformer') setElastic('resident')
     setShm(t.shmPercent)
     if (parseRuntimeMode(t.runtimeMode) === 'native') {
       setStartupCommand(t.startupCommand ?? '')
       return
     }
-    setDeployMode(t.deployMode === '自定义并行' ? 'dist' : 'simple')
+    setDeployMode(
+      t.framework === 'KTransformer'
+        ? 'simple'
+        : t.deployMode === '自定义并行'
+          ? 'dist'
+          : 'simple',
+    )
     setTp(t.parallel?.tp ?? '')
     setPp(t.parallel?.pp ?? '')
     setDp(t.parallel?.dp ?? '')
@@ -1060,7 +1155,7 @@ export function CreateInferenceService({
     configYaml: isNative ? undefined : configYaml.trim() || undefined,
     startupCommand: isNative ? startupCommand : undefined,
     workerEnvs: isNative ? undefined : toEnvItems(workerEnvs),
-    headEnvs: isNative ? undefined : toEnvItems(headEnvs),
+    headEnvs: isNative || framework === 'KTransformer' ? undefined : toEnvItems(headEnvs),
     elasticMode: isNative
       ? '常规模式'
       : elastic === 'resident'
@@ -1073,7 +1168,7 @@ export function CreateInferenceService({
   // 「存为模板」弹窗里的整单摘要：让人一眼确认存了什么、没存什么
   const templateSummary = (): { label: string; value: ReactNode }[] => {
     const nonEmpty = (s: string) => s.split('\n').filter((l) => l.trim()).length
-    const envCount = workerEnvs.length + headEnvs.length
+    const envCount = framework === 'KTransformer' ? workerEnvs.length : workerEnvs.length + headEnvs.length
     const configDesc = isNative
       ? `启动脚本 ${nonEmpty(startupCommand)} 行`
       : `配置文件 ${nonEmpty(configYaml)} 行`
@@ -1117,6 +1212,14 @@ export function CreateInferenceService({
       return
     }
     setNameError(false)
+    // KTransformer 必须同时选择 GPU 模型文件与 CPU 模型文件（分布式与简易部署均生效）
+    if (framework === 'KTransformer') {
+      const gpuMissing = !gpuModel
+      const cpuMissing = !cpuModel
+      setGpuModelError(gpuMissing)
+      setCpuModelError(cpuMissing)
+      if (gpuMissing || cpuMissing) return
+    }
     // 官方推理镜像必须依赖算力规格（厂商 + 架构）才能筛选，未选则无法继续
     if (imageSource === 'official' && specIdx === null) {
       setSpecError(true)
@@ -1147,13 +1250,24 @@ export function CreateInferenceService({
     setCmdError(false)
     // 受管变量与非法键名会与平台注入冲突，直接拦截（仅分布式部署有独立环境变量）
     if (!isNative) {
-      const blocked = blockedEnvKeys([...workerEnvs, ...headEnvs])
+      const isKt = framework === 'KTransformer'
+      const blocked = blockedEnvKeys(isKt ? workerEnvs : [...workerEnvs, ...headEnvs])
       if (blocked.length > 0) {
         setAdvanced(true)
         setEnvBlocked(blocked.join('、'))
         return
       }
       setEnvBlocked(null)
+    }
+    // KTransformer 分布式部署：显存卸载参数校验
+    if (!isNative && framework === 'KTransformer') {
+      const cpuBad = ktCpuThreadsMode === 'custom' && (!ktCpuThreads.trim() || Number(ktCpuThreads) < 1)
+      const poolBad = ktThreadPoolMode === 'custom' && (!ktThreadPool.trim() || Number(ktThreadPool) < 1)
+      const gpuBad = !ktGpuExperts.trim() || Number.isNaN(Number(ktGpuExperts)) || Number(ktGpuExperts) < 0
+      setKtCpuThreadsError(cpuBad)
+      setKtThreadPoolError(poolBad)
+      setKtGpuExpertsError(gpuBad)
+      if (cpuBad || poolBad || gpuBad) return
     }
     // 指标模式的指标目录来自「算力规格」选中行, 未选则无法判定指标
     if (!isNative && elastic === 'metric' && specIdx === null) {
@@ -1177,14 +1291,21 @@ export function CreateInferenceService({
     const specText = specRow
       ? `${specRow.model === '英伟达 H100' ? 'Nvidia H100' : specRow.model}（${specRow.mem}）*${specRow.count.replace('卡', '')},CPU ${specRow.cpu}...`
       : 'Nvidia H100（81559Mi）*1,CPU 32核...'
+    const gpuModelLabel = KT_GPU_MODELS.find((m) => m.value === gpuModel)?.label ?? gpuModel
+    const cpuModelLabel = KT_CPU_MODELS.find((m) => m.value === cpuModel)?.label ?? cpuModel
+    const modelPrefix = modelSource === 'official' ? '官方 ' : ''
     const modelLabel =
-      mode === 'edit' && !model && seed
-        ? seed.model // 编辑态: 下拉未覆盖该模型时保持原值，避免改坏数据
-        : model === 'qwen2.5-0.5b'
-          ? '官方 Qwen2.5-0.5B'
-          : model === 'qwen3.5-35b-a3b'
-            ? '官方 Qwen3.5-35B-A3B'
-            : '官方 Qwen3.5-35B-A3B'
+      framework === 'KTransformer'
+        ? gpuModelLabel
+          ? `${modelPrefix}${gpuModelLabel}`
+          : (seed?.model ?? '官方 Qwen3.5-35B-A3B')
+        : mode === 'edit' && !model && seed
+          ? seed.model // 编辑态: 下拉未覆盖该模型时保持原值，避免改坏数据
+          : model === 'qwen2.5-0.5b'
+            ? '官方 Qwen2.5-0.5B'
+            : model === 'qwen3.5-35b-a3b'
+              ? '官方 Qwen3.5-35B-A3B'
+              : '官方 Qwen3.5-35B-A3B'
     const elasticMode: '常规模式' | 'Serverless 模式' | '指标模式' =
       elastic === 'resident' ? '常规模式' : elastic === 'serverless' ? 'Serverless 模式' : '指标模式'
     const aggLabel = { avg: '平均值', max: '最大值', sum: '求和' }[metricAgg] ?? '平均值'
@@ -1235,7 +1356,20 @@ export function CreateInferenceService({
       startupCommand: isNative ? startupCommand.trim() : undefined,
       configYaml: !isNative ? configYaml.trim() || undefined : undefined,
       workerEnvs: isNative ? undefined : toEnvItems(workerEnvs),
-      headEnvs: isNative ? undefined : toEnvItems(headEnvs),
+      headEnvs: isNative || framework === 'KTransformer' ? undefined : toEnvItems(headEnvs),
+      ktOffload:
+        !isNative && framework === 'KTransformer'
+          ? {
+              cpuThreadsMode: ktCpuThreadsMode,
+              cpuThreads: ktCpuThreadsMode === 'custom' ? ktCpuThreads.trim() : undefined,
+              threadPoolMode: ktThreadPoolMode,
+              threadPool: ktThreadPoolMode === 'custom' ? ktThreadPool.trim() : undefined,
+              gpuExperts: ktGpuExperts.trim(),
+            }
+          : undefined,
+      ktQuantType: framework === 'KTransformer' ? ktQuantType : undefined,
+      gpuModel: framework === 'KTransformer' ? gpuModelLabel || undefined : undefined,
+      cpuModel: framework === 'KTransformer' ? cpuModelLabel || undefined : undefined,
       templateUrlId: appliedTpl?.id,
       deployMode: isNative ? '简易部署' : deployMode === 'dist' ? '自定义并行' : '默认并行',
       modelReplicas: isNative
@@ -1464,7 +1598,13 @@ export function CreateInferenceService({
           <Field
             label="推理框架"
             required
-            hint="一般情况推荐选择 vLLM 或 SGLang，如果需要 CPU offload 能力请选择 KTransformer"
+            hint={
+              <span>
+                一般情况推荐选择 vLLM 或{' '}
+                <DeferredLabel label="SGLang" className="align-baseline text-[12px]" />
+                ，如果需要 CPU offload 能力请选择 KTransformer
+              </span>
+            }
           >
             <Dropdown
               width={FIELD_W}
@@ -1473,22 +1613,45 @@ export function CreateInferenceService({
               title={mode === 'edit' ? '推理框架创建后不可修改' : undefined}
               options={[
                 { value: 'vLLM', label: 'vLLM' },
-                { value: 'SGLang', label: 'SGLang' },
+                { value: 'SGLang', label: <DeferredLabel label="SGLang" /> },
                 { value: 'KTransformer', label: 'KTransformer' },
               ]}
               onChange={(v) => {
                 setFramework(v)
-                if (v === 'KTransformer') setElastic('resident')
+                if (v === 'KTransformer') {
+                  setElastic('resident')
+                  setDeployMode('simple')
+                }
               }}
             />
           </Field>
+
+          {ktLimited && (
+            <Field
+              label="量化类型"
+              required
+              hint="GPU模型文件使用FP8、FP16、BF16等常规精度，CPU模型文件使用AMX INT4"
+            >
+              <Dropdown
+                width={FIELD_W}
+                value={ktQuantType}
+                disabled={mode === 'edit'}
+                title={mode === 'edit' ? '量化类型创建后不可修改' : undefined}
+                placeholder="请选择量化类型"
+                options={KT_QUANT_TYPES.map((q) => ({ value: q, label: q }))}
+                onChange={setKtQuantType}
+              />
+            </Field>
+          )}
 
           <Field
             label="选择模型"
             required
             hint={
               isNative
-                ? '简易部署下，所选模型将以只读方式挂载到容器内的 $MODEL_PATH，可在下方启动脚本中直接引用'
+                ? ktLimited
+                  ? '简易部署下，GPU模型文件与 CPU模型文件将分别以只读方式挂载到容器内的 $GPU_MODEL_PATH 与 $CPU_MODEL_PATH，可在下方启动脚本中直接引用'
+                  : '简易部署下，所选模型将以只读方式挂载到容器内的 $MODEL_PATH，可在下方启动脚本中直接引用'
                 : undefined
             }
           >
@@ -1521,18 +1684,71 @@ export function CreateInferenceService({
                   私有模型
                 </button>
               </div>
-              <Dropdown
-                width={FIELD_W}
-                value={model}
-                disabled={mode === 'edit'}
-                title={mode === 'edit' ? '模型创建后不可修改' : undefined}
-                placeholder="请选择模型"
-                options={[
-                  { value: 'qwen3.5-35b-a3b', label: 'Qwen3.5-35B-A3B' },
-                  { value: 'qwen2.5-0.5b', label: 'Qwen2.5-0.5B' },
-                ]}
-                onChange={setModel}
-              />
+              {ktLimited ? (
+                <div className="space-y-3 pt-1">
+                  <div>
+                    <div className="mb-1.5 flex items-center gap-2 text-[13px]">
+                      <span className="font-medium text-[#1f2329]">
+                        GPU模型文件<span className="text-[#f53f3f]"> *</span>
+                      </span>
+                      <span className="text-[12px] text-[#8f959e]">仅支持MoE模型</span>
+                    </div>
+                    <Dropdown
+                      width={FIELD_W}
+                      value={gpuModel}
+                      disabled={mode === 'edit'}
+                      error={gpuModelError}
+                      title={mode === 'edit' ? '模型创建后不可修改' : undefined}
+                      placeholder="请选择模型"
+                      options={KT_GPU_MODELS}
+                      onChange={(v) => {
+                        setGpuModel(v)
+                        setGpuModelError(false)
+                      }}
+                    />
+                    {gpuModelError && (
+                      <div className="mt-1 text-[12px] leading-5 text-[#f53f3f]">请选择模型</div>
+                    )}
+                  </div>
+                  <div>
+                    <div className="mb-1.5 flex items-center gap-2 text-[13px]">
+                      <span className="font-medium text-[#1f2329]">
+                        CPU模型文件<span className="text-[#f53f3f]"> *</span>
+                      </span>
+                      <span className="text-[12px] text-[#8f959e]">仅支持MoE模型</span>
+                    </div>
+                    <Dropdown
+                      width={FIELD_W}
+                      value={cpuModel}
+                      disabled={mode === 'edit'}
+                      error={cpuModelError}
+                      title={mode === 'edit' ? '模型创建后不可修改' : undefined}
+                      placeholder="请选择模型"
+                      options={KT_CPU_MODELS}
+                      onChange={(v) => {
+                        setCpuModel(v)
+                        setCpuModelError(false)
+                      }}
+                    />
+                    {cpuModelError && (
+                      <div className="mt-1 text-[12px] leading-5 text-[#f53f3f]">请选择模型</div>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <Dropdown
+                  width={FIELD_W}
+                  value={model}
+                  disabled={mode === 'edit'}
+                  title={mode === 'edit' ? '模型创建后不可修改' : undefined}
+                  placeholder="请选择模型"
+                  options={[
+                    { value: 'qwen3.5-35b-a3b', label: 'Qwen3.5-35B-A3B' },
+                    { value: 'qwen2.5-0.5b', label: 'Qwen2.5-0.5B' },
+                  ]}
+                  onChange={setModel}
+                />
+              )}
             </div>
           </Field>
 
@@ -2044,8 +2260,18 @@ export function CreateInferenceService({
                 ) : (
                   <>
                     <span className="block">
-                      内置变量：<code className="font-mono text-[#4e5969]">$MODEL_PATH</code> 为上方所选模型在容器内的挂载目录，
-                      <code className="font-mono text-[#4e5969]">$SERVED_MODEL_NAME</code> 为上方填写的实例模型名称，二者均由平台自动注入。
+                      {ktLimited ? (
+                        <>
+                          内置变量：<code className="font-mono text-[#4e5969]">$GPU_MODEL_PATH</code> 为 GPU 模型文件挂载目录，
+                          <code className="font-mono text-[#4e5969]">$CPU_MODEL_PATH</code> 为 CPU 模型文件挂载目录，
+                          <code className="font-mono text-[#4e5969]">$SERVED_MODEL_NAME</code> 为上方填写的实例模型名称，均由平台自动注入。
+                        </>
+                      ) : (
+                        <>
+                          内置变量：<code className="font-mono text-[#4e5969]">$MODEL_PATH</code> 为上方所选模型在容器内的挂载目录，
+                          <code className="font-mono text-[#4e5969]">$SERVED_MODEL_NAME</code> 为上方填写的实例模型名称，二者均由平台自动注入。
+                        </>
+                      )}
                     </span>
                     <span className="mt-0.5 block">
                       单机多卡请直接在脚本中传参（如{' '}
@@ -2197,7 +2423,11 @@ export function CreateInferenceService({
                       <div className="flex items-start gap-1 text-[12px] leading-5 text-[#fa8c16]">
                         <TriangleAlert size={12} className="mt-1 shrink-0" />
                         <span>
-                          脚本内重新赋值了 <code className="font-mono">MODEL_PATH</code>，会覆盖平台挂载的模型目录，请确认路径确实存在（仅提醒，不阻止提交）
+                          脚本内重新赋值了{' '}
+                          <code className="font-mono">
+                            {ktLimited ? 'GPU_MODEL_PATH / CPU_MODEL_PATH' : 'MODEL_PATH'}
+                          </code>
+                          ，会覆盖平台挂载的模型目录，请确认路径确实存在（仅提醒，不阻止提交）
                         </span>
                       </div>
                     )}
@@ -2221,29 +2451,51 @@ export function CreateInferenceService({
                   title: '自定义并行',
                   desc: '超大参数或MoE模型大规模部署，需要多种并行策略',
                 },
-              ].map((m) => (
-                <button
-                  key={m.key}
-                  onClick={() => setDeployMode(m.key)}
-                  className={cn(
-                    'w-[250px] text-left rounded-[4px] border px-4 py-3 transition-colors',
-                    deployMode === m.key
-                      ? 'border-[#1668ff] bg-[#f6f9ff]'
-                      : 'border-[#e2e5ec] bg-white hover:border-[#b9d4ff]',
-                  )}
-                >
-                  <span
+              ].map((m) => {
+                const disabled = m.key === 'dist' && ktLimited
+                return (
+                  <button
+                    key={m.key}
+                    type="button"
+                    disabled={disabled}
+                    title={disabled ? 'KTransformer 暂不支持自定义并行' : undefined}
+                    onClick={() => {
+                      if (disabled) return
+                      setDeployMode(m.key)
+                    }}
                     className={cn(
-                      'flex items-center gap-2 text-[13px]',
-                      deployMode === m.key ? 'text-[#1668ff]' : 'text-[#1f2329]',
+                      'w-[250px] text-left rounded-[4px] border px-4 py-3 transition-colors',
+                      disabled
+                        ? 'cursor-not-allowed border-[#ebeef5] bg-[#f7f8fa] opacity-55 hover:border-[#ebeef5]'
+                        : deployMode === m.key
+                          ? 'border-[#1668ff] bg-[#f6f9ff]'
+                          : 'border-[#e2e5ec] bg-white hover:border-[#b9d4ff]',
                     )}
                   >
-                    <Radio checked={deployMode === m.key} />
-                    {m.title}
-                  </span>
-                  <span className="mt-1.5 block text-[12px] leading-5 text-[#646a73]">{m.desc}</span>
-                </button>
-              ))}
+                    <span
+                      className={cn(
+                        'flex items-center gap-2 text-[13px]',
+                        disabled
+                          ? 'text-[#a8adb7]'
+                          : deployMode === m.key
+                            ? 'text-[#1668ff]'
+                            : 'text-[#1f2329]',
+                      )}
+                    >
+                      <Radio checked={deployMode === m.key} />
+                      {m.title}
+                    </span>
+                    <span
+                      className={cn(
+                        'mt-1.5 block text-[12px] leading-5',
+                        disabled ? 'text-[#b5bcc7]' : 'text-[#646a73]',
+                      )}
+                    >
+                      {m.desc}
+                    </span>
+                  </button>
+                )
+              })}
             </div>
             </Field>
           )}
@@ -2295,6 +2547,169 @@ export function CreateInferenceService({
                   3.下方算力规格指容器组（Pod）规格，Pod数量 =（模型副本 X TP X PP X DP）/规格卡数；规格卡数必须能被（TP X PP X
                   DP）整除，避免显卡闲置
                 </p>
+              </div>
+            </Field>
+          )}
+
+          {!isNative && ktLimited && (
+            <Field label="显存卸载" required alignTop>
+              <div className="space-y-3">
+                <div className="text-[13px] leading-9 text-[#8f959e]">
+                  将GPU显存中数据卸载到CPU内存，从而实现在更小显存下运行更大模型，降低模型部署成本，一般可减少50%以上显存使用
+                </div>
+                <div className="mt-3 space-y-5">
+                  {/* CPU推理专家线程数 */}
+                  <div className="flex items-start gap-5">
+                    <span className="w-[152px] shrink-0 whitespace-nowrap text-[13px] font-medium leading-9 text-[#1f2329]">
+                      CPU推理专家线程数<span className="text-[#f53f3f]"> *</span>
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex h-9 items-center gap-6">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setKtCpuThreadsMode('auto')
+                            setKtCpuThreadsError(false)
+                          }}
+                          className={cn(
+                            'flex items-center gap-2 text-[13px]',
+                            ktCpuThreadsMode === 'auto' ? 'text-[#1668ff]' : 'text-[#1f2329]',
+                          )}
+                        >
+                          <Radio checked={ktCpuThreadsMode === 'auto'} />
+                          系统默认
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setKtCpuThreadsMode('custom')}
+                          className={cn(
+                            'flex items-center gap-2 text-[13px]',
+                            ktCpuThreadsMode === 'custom' ? 'text-[#1668ff]' : 'text-[#1f2329]',
+                          )}
+                        >
+                          <Radio checked={ktCpuThreadsMode === 'custom'} />
+                          自行调优
+                        </button>
+                      </div>
+                      {ktCpuThreadsMode === 'custom' && (
+                        <input
+                          value={ktCpuThreads}
+                          onChange={(e) => {
+                            setKtCpuThreads(e.target.value.replace(/[^\d]/g, ''))
+                            setKtCpuThreadsError(false)
+                          }}
+                          placeholder="请输入正整数，如 32"
+                          className={cn(INPUT, 'mt-1 w-[304px]', ktCpuThreadsError && 'border-[#f53f3f]')}
+                        />
+                      )}
+                      {ktCpuThreadsMode === 'custom' ? (
+                        ktCpuThreadsError ? (
+                          <div className="mt-1 text-[12px] leading-5 text-[#f53f3f]">
+                            请输入大于等于 1 的整数
+                          </div>
+                        ) : (
+                          <div className="mt-1 text-[12px] leading-5 text-[#8f959e]">
+                            指定用于 CPU 推理专家计算的线程数，建议不超过所选规格的 CPU 核数
+                          </div>
+                        )
+                      ) : (
+                        <div className="mt-0.5 text-[12px] leading-5 text-[#8f959e]">
+                          系统根据调度节点自动计算合理的线程数
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 线程池数量 */}
+                  <div className="flex items-start gap-5">
+                    <span className="w-[152px] shrink-0 whitespace-nowrap text-[13px] font-medium leading-9 text-[#1f2329]">
+                      线程池数量<span className="text-[#f53f3f]"> *</span>
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex h-9 items-center gap-6">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setKtThreadPoolMode('auto')
+                            setKtThreadPoolError(false)
+                          }}
+                          className={cn(
+                            'flex items-center gap-2 text-[13px]',
+                            ktThreadPoolMode === 'auto' ? 'text-[#1668ff]' : 'text-[#1f2329]',
+                          )}
+                        >
+                          <Radio checked={ktThreadPoolMode === 'auto'} />
+                          系统默认
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setKtThreadPoolMode('custom')}
+                          className={cn(
+                            'flex items-center gap-2 text-[13px]',
+                            ktThreadPoolMode === 'custom' ? 'text-[#1668ff]' : 'text-[#1f2329]',
+                          )}
+                        >
+                          <Radio checked={ktThreadPoolMode === 'custom'} />
+                          自行调优
+                        </button>
+                      </div>
+                      {ktThreadPoolMode === 'custom' && (
+                        <input
+                          value={ktThreadPool}
+                          onChange={(e) => {
+                            setKtThreadPool(e.target.value.replace(/[^\d]/g, ''))
+                            setKtThreadPoolError(false)
+                          }}
+                          placeholder="请输入正整数，如 2"
+                          className={cn(INPUT, 'mt-1 w-[304px]', ktThreadPoolError && 'border-[#f53f3f]')}
+                        />
+                      )}
+                      {ktThreadPoolMode === 'custom' ? (
+                        ktThreadPoolError ? (
+                          <div className="mt-1 text-[12px] leading-5 text-[#f53f3f]">
+                            请输入大于等于 1 的整数
+                          </div>
+                        ) : (
+                          <div className="mt-1 text-[12px] leading-5 text-[#8f959e]">
+                            指定 CPU 推理线程池数量，一般按 NUMA 节点数或规格核心分组设置
+                          </div>
+                        )
+                      ) : (
+                        <div className="mt-0.5 text-[12px] leading-5 text-[#8f959e]">
+                          系统根据规格自动计算线程池数
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* GPU常驻专家数 */}
+                  <div className="flex items-start gap-5">
+                    <span className="w-[152px] shrink-0 whitespace-nowrap text-[13px] font-medium leading-9 text-[#1f2329]">
+                      GPU常驻专家数<span className="text-[#f53f3f]"> *</span>
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-3">
+                        <input
+                          value={ktGpuExperts}
+                          onChange={(e) => {
+                            setKtGpuExperts(e.target.value.replace(/[^\d]/g, ''))
+                            setKtGpuExpertsError(false)
+                          }}
+                          placeholder="请输入非负整数，如 5"
+                          className={cn(INPUT, 'w-[304px]', ktGpuExpertsError && 'border-[#f53f3f]')}
+                        />
+                        <span className="text-[12px] leading-5 text-[#8f959e]">
+                          设置始终驻留在 GPU 显存中的专家（Expert）数量。显存容量越小，该值应设置得越小。
+                        </span>
+                      </div>
+                      {ktGpuExpertsError && (
+                        <div className="mt-1 text-[12px] leading-5 text-[#f53f3f]">
+                          请输入大于等于 0 的整数
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
               </div>
             </Field>
           )}
@@ -2412,26 +2827,41 @@ export function CreateInferenceService({
                 }
               >
                 <div className="w-full space-y-4">
-                  <div className="space-y-1.5">
-                    <div className="text-[12px] text-[#8f959e]">Head 环境变量</div>
-                    <EnvEditor
-                      rows={headEnvs}
-                      onChange={(rows) => {
-                        setHeadEnvs(rows)
-                        setEnvBlocked(null)
-                      }}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <div className="text-[12px] text-[#8f959e]">Worker 环境变量</div>
-                    <EnvEditor
-                      rows={workerEnvs}
-                      onChange={(rows) => {
-                        setWorkerEnvs(rows)
-                        setEnvBlocked(null)
-                      }}
-                    />
-                  </div>
+                  {ktLimited ? (
+                    <div className="space-y-1.5">
+                      <div className="text-[12px] text-[#8f959e]">环境变量</div>
+                      <EnvEditor
+                        rows={workerEnvs}
+                        onChange={(rows) => {
+                          setWorkerEnvs(rows)
+                          setEnvBlocked(null)
+                        }}
+                      />
+                    </div>
+                  ) : (
+                    <>
+                      <div className="space-y-1.5">
+                        <div className="text-[12px] text-[#8f959e]">Head 环境变量</div>
+                        <EnvEditor
+                          rows={headEnvs}
+                          onChange={(rows) => {
+                            setHeadEnvs(rows)
+                            setEnvBlocked(null)
+                          }}
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <div className="text-[12px] text-[#8f959e]">Worker 环境变量</div>
+                        <EnvEditor
+                          rows={workerEnvs}
+                          onChange={(rows) => {
+                            setWorkerEnvs(rows)
+                            setEnvBlocked(null)
+                          }}
+                        />
+                      </div>
+                    </>
+                  )}
                 </div>
               </Field>
             </div>

@@ -69,7 +69,7 @@
 
 > 指标模式的判定依赖平台已有的指标采集与弹性调度能力，本次不改变采集与调度链路，只新增**配置入口与判定条件**。
 
-> **注：指标模式暂不实现**：PRD 与页面上所有相关位置统一以删除线 +「暂不实现」标注，仅保留原型占位，待后续排期再落地。
+> **注：指标模式与 SGLang 暂不实现**：PRD 与页面上所有相关位置统一以删除线 +「暂不实现」标注，仅保留原型占位，待后续排期再落地。
 
 ---
 
@@ -165,6 +165,20 @@
 
 推理框架为 KTransformer 时，**仅支持常规模式**，Serverless 与~~指标模式~~（暂不实现）置灰不可选，并提示「KTransformer 暂不支持 Serverless 与指标模式，仅支持常规模式（固定副本）」。从其他框架切换到 KTransformer 时自动回到常规模式。
 
+**KTransformer 专属配置**（量化类型、GPU/CPU 双模型、并行策略与显存卸载）
+
+- 量化类型（分布式部署与简易部署均展示，必填，位于「推理框架」之后、「选择模型」之前）：下拉选项包括 `AMX INT4`（默认）、`AMX INT8`、`BF16`、`FP8`、`FP8 PERCHANNEL`、`LLAMAFILE（GGUF）`、`RAW INT4`；下方提示「GPU模型文件使用FP8、FP16、BF16等常规精度，CPU模型文件使用AMX INT4」；编辑态锁定不可修改。
+- 选择模型（分布式部署与简易部署均展示，必填）：保留「官方模型 / 私有模型」单选，下方拆分为两个必填下拉——`GPU模型文件 *`（右侧说明「仅支持MoE模型」）与 `CPU模型文件 *`（右侧说明「仅支持MoE模型」）；任一项未选时红框标红并提示「请选择模型」，阻止提交；编辑态锁定不可修改。
+- 简易部署内置变量变化：选 KTransformer 时，平台不再注入单一 `$MODEL_PATH`，而是将 GPU 模型文件与 CPU 模型文件分别只读挂载为 `$GPU_MODEL_PATH` 与 `$CPU_MODEL_PATH`（配合 `$SERVED_MODEL_NAME`）；启动脚本示例同步更新为 `--model_path $GPU_MODEL_PATH --gguf_path $CPU_MODEL_PATH`，脚本下方内置变量说明与脚本体检提醒同步切换。
+
+- 并行策略：KTransformer 暂不支持自定义并行，「自定义并行」卡片置灰不可选，锁定「默认并行」；从其他框架切换到 KTransformer 时自动回到默认并行。
+- 显存卸载（仅分布式部署 + KTransformer 展示，位于「并行策略」与「高级配置」之间）：
+  - 分区说明：将GPU显存中数据卸载到CPU内存，从而实现在更小显存下运行更大模型，降低模型部署成本，一般可减少50%以上显存使用。
+  - `CPU推理专家线程数 *`：单选「系统默认 / 自行调优」。选系统默认时展示灰色说明「系统根据调度节点自动计算合理的线程数」；选自行调优时展示正整数输入框（占位符「请输入正整数，如 32」）及说明「指定用于 CPU 推理专家计算的线程数，建议不超过所选规格的 CPU 核数」。
+  - `线程池数量 *`：单选「系统默认 / 自行调优」。选系统默认时展示灰色说明「系统根据规格自动计算线程池数」；选自行调优时展示正整数输入框（占位符「请输入正整数，如 2」）及说明「指定 CPU 推理线程池数量，一般按 NUMA 节点数或规格核心分组设置」。
+  - `GPU常驻专家数 *`：非负整数输入框（默认 `5`，占位符「请输入非负整数，如 5」），右侧内联说明「设置始终驻留在 GPU 显存中的专家（Expert）数量。显存容量越小，该值应设置得越小。」。
+- 环境变量：KTransformer 分布式部署的高级配置中不分 Head / Worker 两张表，仅展示单张「环境变量」表格。
+
 #### 4.2.3 简易部署（Deployment）
 
 供客户使用**原生的 vLLM / SGLang / KTransformer 启动方式**，不经过 Ray（Ray Serve）托管：由平台直接创建一个 K8s Deployment，把用户填写的启动脚本存入 ConfigMap、以文件形式挂载进容器并直接用 `/bin/bash` 执行（等同容器内的一个 `.sh`），其余配置（算力规格、模型挂载等）沿用原流程。
@@ -212,12 +226,12 @@
 | 框架 | 默认脚本 |
 |---|---|
 | vLLM | `vllm serve $MODEL_PATH` + `--served-model-name $SERVED_MODEL_NAME`、`--host 0.0.0.0`、`--port 8000`、`--tensor-parallel-size 1`、`--dtype auto`、`--max-model-len 16384`、`--gpu-memory-utilization 0.9`、`--max-num-seqs 256`、`--enable-chunked-prefill`、`--enable-prefix-caching`、`--trust-remote-code` |
-| SGLang | `python3 -u -m sglang.launch_server` + `--model-path $MODEL_PATH`、`--served-model-name $SERVED_MODEL_NAME`、`--host 0.0.0.0`、`--port 8000`、`--tp-size 1`、`--dtype auto`、`--context-length 16384`、`--mem-fraction-static 0.88`、`--chunked-prefill-size 8192`、`--schedule-conservativeness 1.0`、`--trust-remote-code` |
-| KTransformer | `ktransformers` + `--model_path $MODEL_PATH`、`--model_name $SERVED_MODEL_NAME`、`--host 0.0.0.0`、`--port 8000`、`--cpu_infer 32`、`--max_new_tokens 4096`、`--cache_lens 32768`、`--chunk_size 8192`、`--temperature 0.6`、`--top_p 0.95` |
+| ~~SGLang~~（暂不实现） | `python3 -u -m sglang.launch_server` + `--model-path $MODEL_PATH`、`--served-model-name $SERVED_MODEL_NAME`、`--host 0.0.0.0`、`--port 8000`、`--tp-size 1`、`--dtype auto`、`--context-length 16384`、`--mem-fraction-static 0.88`、`--chunked-prefill-size 8192`、`--schedule-conservativeness 1.0`、`--trust-remote-code` |
+| KTransformer | `ktransformers` + `--model_path $GPU_MODEL_PATH`、`--gguf_path $CPU_MODEL_PATH`、`--model_name $SERVED_MODEL_NAME`、`--host 0.0.0.0`、`--port 8000`、`--cpu_infer 32`、`--max_new_tokens 4096`、`--cache_lens 32768`、`--chunk_size 8192`、`--temperature 0.6`、`--top_p 0.95` |
 
 - 示例按标准 Bash 脚本组织：首行 `#!/usr/bin/env bash`、第二行 `set -Eeuo pipefail`，随后以 `# export XXX=...` 注释形式给出一条环境变量写法示例，最后是前台启动命令。
 - 示例预置各框架的高频常用参数（监听地址与端口、并行数、数据类型、上下文长度、显存占用比例、最大并发、分块预填充与前缀缓存等）。日常使用路径是**自己把现成脚本整段粘贴进输入框**，示例仅作参考，可一键复制或填入编辑区后再改。
-- `$MODEL_PATH`、`$SERVED_MODEL_NAME` 由平台注入，用户可直接引用，也支持直接粘贴完整的 `--xx xx --xxx xx` 命令。
+- vLLM / SGLang 下由平台注入 `$MODEL_PATH`、`$SERVED_MODEL_NAME`；KTransformer 下由平台注入 `$GPU_MODEL_PATH`（GPU模型文件挂载目录）、`$CPU_MODEL_PATH`（CPU模型文件挂载目录）与 `$SERVED_MODEL_NAME`，用户可直接引用，也支持直接粘贴完整的 `--xx xx --xxx xx` 命令。
 - 示例中的 `--tensor-parallel-size` / `--tp-size` 数值随所选规格卡数生成（KTransformer 不适用）；切换推理框架后再次打开示例即为新框架脚本。
 - 用户粘贴的脚本始终原样保留：切换框架或规格**不会**改写输入框内容，仅在提交时按填写内容下发。
 - 脚本最终存入 ConfigMap `serving-script` 的 `start.sh`（`defaultMode: 0755`），以文件形式挂载到容器的 `/etc/serving/start.sh`，容器 `command: ["/bin/bash", "/etc/serving/start.sh"]` 直接执行；脚本变更时同步更新 Pod 模板上的脚本 hash annotation，保证滚动更新生效。
@@ -253,7 +267,7 @@
 | 不做参数校验 | 平台不内置参数目录、不做参数名合法性 / 重复校验，也不拦截 CR 受管参数；写法以框架官方文档为准，提交时原样序列化为 config YAML |
 | 环境变量编辑器 | **仅分布式部署使用**（简易部署的环境变量直接写在启动脚本里 `export`，不单独成表）：带外框、表头 `键 / 值 / 操作`、行间无分割线、输入框占位符为 `键` / `值`、行尾红色垃圾桶删除；**空态只展示表头与「添加变量」**，不放空态占位文案；只有「添加变量」，不做表格 / 文本视图切换，也没有批量导入 |
 | 平台受管变量拦截 | `HF_HOME` / `MY_POD_IP` / `MY_POD_NAME` / `CPU_LIMITS` / `CPU_REQUEST` / `MEMORY_LIMITS` / `MEMORY_REQUESTS` / `NVIDIA_VISIBLE_DEVICES` / `RAY_enable_autoscaler_v2` / `TYPE` 由平台注入，填了也会被覆盖，提交时直接拦截并说明原因 |
-| Head / Worker 分组 | 分布式部署下分两张表格：**Head 环境变量在上、Worker 环境变量在下**，均默认直接展开、无需折叠；推理进程通常填 Worker，Head 仅在 Ray 调度器 / 网关需要特殊参数时使用。托管模式主打标准表单，两张表各自只有「添加变量」（与现网产品一致） |
+| Head / Worker 分组 | 分布式部署下分两张表格：**Head 环境变量在上、Worker 环境变量在下**，均默认直接展开、无需折叠；推理进程通常填 Worker，Head 仅在 Ray 调度器 / 网关需要特殊参数时使用。托管模式主打标准表单，两张表各自只有「添加变量」（与现网产品一致）；KTransformer 不分 Head / Worker，仅展示一张「环境变量」表格 |
 | 敏感变量提示 | 形如 `OPENAI_API_KEY` / `HF_TOKEN` 的变量给出橙色提示（提示不拦截），提醒明文风险 |
 
 **~~部署模板~~（暂不实现）**
@@ -299,9 +313,9 @@
 | Tab | 基本信息 / 资源监控 / 容器组 / 日志 / 事件 |
 | 基本信息 | 模型信息、**镜像信息**、调度配置、分布式部署、**资源与计费**、**高级配置**、弹性伸缩、规格信息 |
 | 镜像信息 | 镜像来源（官方镜像 / 私有镜像）、镜像名称、镜像版本、适用框架、系统架构、适用加速卡、镜像地址（等宽、整段换行）；元数据缺失项展示 - |
-| 分布式部署 | 「自定义并行」展示 TP / PP / DP / EP；「默认并行」仅展示 TP 并行 |
+| 分布式部署 | 「自定义并行」展示 TP / PP / DP / EP；「默认并行」仅展示 TP 并行；KTransformer 在分布式部署分区追加「显存卸载」（CPU推理专家线程数、线程池数量、GPU常驻专家数） |
 | 资源与计费 | 付费类型、单价（按量付费 /小时，包年包月 /月）、共享内存 |
-| 高级配置 | 配置文件（YAML）、Head / Worker 环境变量 |
+| 高级配置 | 配置文件（YAML）、Head / Worker 环境变量（KTransformer 仅展示单张「环境变量」表，不分组） |
 | 规格信息 | 算力型号、虚拟化类型、算力数量、算力比例、显存、系统架构、CPU、内存、系统盘、显存超分、高速网络、**单价** |
 
 **简易部署实例的详情差异**
@@ -374,6 +388,10 @@
 | 12 | 环境变量·平台受管 | 不允许填写平台注入的变量，提交即拦截 | 「以下变量由平台注入，请勿手动填写：<变量名>」 |
 | 13 | 环境变量·键名 | 合法标识符，且不可重复 | 该行标红提示 |
 | 14 | 部署模板·删除 | 仅自定义模板可删除，官方模板不提供删除入口 | - |
+| 15 | KTransformer·并行策略 | KTransformer 禁用「自定义并行」，仅支持「默认并行」 | 置灰不可选，悬停提示「KTransformer 暂不支持自定义并行」 |
+| 16 | KTransformer·显存卸载线程参数 | 自行调优时，CPU推理专家线程数 / 线程池数量须为 ≥ 1 的整数 | 「请输入大于等于 1 的整数」 |
+| 17 | KTransformer·GPU常驻专家数 | 必填，须为 ≥ 0 的整数（默认 5） | 「请输入大于等于 0 的整数」 |
+| 18 | KTransformer·双模型文件 | GPU模型文件与CPU模型文件均必填（分布式与简易部署均生效） | 「请选择模型」 |
 
 ---
 
@@ -462,4 +480,10 @@
 - [ ] ~~「部署模板」Tab 展示官方与自定义模板卡片，支持搜索、查看配置、以此创建；官方模板无删除入口~~（暂不实现）
 - [ ] ~~「以此创建」进入创建页后自动套用模板，实例名称 / 资源池 / 规格仍需用户填写~~（暂不实现）
 - [ ] ~~实例详情「模型信息」回显来源部署模板名称~~（暂不实现）；「高级配置」回显配置文件（YAML）与环境变量
-- [ ] 列表卡片、创建 / 编辑页、详情页、部署模板弹窗与 PRD 中「指标模式」统一展示删除线与「暂不实现」标注
+- [ ] 列表卡片、创建 / 编辑页、详情页、部署模板弹窗与 PRD 中「指标模式」与「SGLang」统一展示删除线与「暂不实现」标注
+- [ ] 分布式部署下选择 KTransformer 时「并行策略」中「自定义并行」置灰不可选、锁定「默认并行」，自动切换回默认并行
+- [ ] 分布式部署 + KTransformer 在「并行策略」与「高级配置」之间展示「显存卸载」区块（CPU推理专家线程数、线程池数量均支持系统默认 / 自行调优，GPU常驻专家数默认 5 并带右侧说明）
+- [ ] KTransformer 显存卸载自行调优时线程数 / 线程池数量为空或 < 1 阻塞提交并标红提示；GPU常驻专家数为空阻塞提交
+- [ ] 分布式部署 + KTransformer 高级配置「环境变量」仅展示单张表格（无 Head / Worker 分组），vLLM / SGLang 仍保留 Head / Worker 两张表；详情页同步回显显存卸载与单张环境变量
+- [ ] 选择 KTransformer（分布式部署与简易部署均生效）时展示「量化类型 *」（7 项可选，默认 AMX INT4），且「选择模型 *」拆分为「GPU模型文件 *」与「CPU模型文件 *」（均带「仅支持MoE模型」提示与必填校验）
+- [ ] 简易部署 + KTransformer 下，「选择模型」与「启动脚本」内置变量说明同步切换为 `$GPU_MODEL_PATH` / `$CPU_MODEL_PATH` / `$SERVED_MODEL_NAME`，右上角「脚本示例」同步使用 `--model_path $GPU_MODEL_PATH` 与 `--gguf_path $CPU_MODEL_PATH`
